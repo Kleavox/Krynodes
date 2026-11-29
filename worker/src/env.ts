@@ -17,6 +17,8 @@ export interface Env {
   ALERT_EMAIL?: string;
   FROM_EMAIL?: string;
   STATUS_PAGE_URL?: string;
+  CF_API_TOKEN?: string;
+  CF_ZONE?: string;
 }
 
 export type KrynodesEnv = {

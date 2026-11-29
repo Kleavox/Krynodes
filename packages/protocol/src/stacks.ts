@@ -114,23 +114,24 @@ const rule = (shape: Shape, key: string): Check | undefined =>
       ? shape.may[key]
       : undefined;
 
+export const argsMatch = (shape: Shape, args: unknown): boolean =>
+  isPlain(args) &&
+  Object.keys(shape.need).every((key) => Object.hasOwn(args, key)) &&
+  Object.entries(args).every(
+    ([key, value]) =>
+      typeof value === "string" && rule(shape, key)?.(value) === true,
+  );
+
 export function stackArgsValid(
   kind: StackKind,
   action: string,
   args: unknown,
 ): boolean {
-  if (!isPlain(args) || !Object.hasOwn(STACK_ACTIONS, kind)) return false;
+  if (!Object.hasOwn(STACK_ACTIONS, kind)) return false;
   if (!(STACK_ACTIONS[kind] as readonly string[]).includes(action)) {
     return false;
   }
-  const shape = shapeOf(kind, action);
-  return (
-    Object.keys(shape.need).every((key) => Object.hasOwn(args, key)) &&
-    Object.entries(args).every(
-      ([key, value]) =>
-        typeof value === "string" && rule(shape, key)?.(value) === true,
-    )
-  );
+  return argsMatch(shapeOf(kind, action), args);
 }
 
 const count = z.number().int().nonnegative();

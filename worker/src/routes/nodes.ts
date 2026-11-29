@@ -4,6 +4,7 @@ import { z } from "zod";
 import { readAgentRelease } from "../agent/releases";
 import type { KrynodesApp } from "../env";
 import { announce, dropNode, onlineNodes, viaNodes } from "../fleet/client";
+import { cleanNode, isSetUp, reason } from "../web/addresses";
 import {
   dnsClash,
   invalidRequest,
@@ -106,7 +107,7 @@ export function registerNodeRoutes(app: KrynodesApp): void {
     let renamed: D1Result;
     try {
       renamed = await context.env.DB.prepare(
-        "UPDATE nodes SET name = ? WHERE id = ?",
+        "UPDATE nodes SET name = ?1 WHERE id = ?2 AND NOT EXISTS (SELECT 1 FROM web_addresses WHERE node_id = ?2)",
       )
         .bind(body.data.name, context.req.param("id"))
         .run();
@@ -120,7 +121,21 @@ export function registerNodeRoutes(app: KrynodesApp): void {
         409,
       );
     }
-    if (!renamed.meta.changes) return context.json({ code: "NOT_FOUND" }, 404);
+    if (!renamed.meta.changes) {
+      const node = await context.env.DB.prepare(
+        "SELECT name FROM nodes WHERE id = ?",
+      )
+        .bind(context.req.param("id"))
+        .first<{ name: string }>();
+      if (!node) return context.json({ code: "NOT_FOUND" }, 404);
+      return context.json(
+        {
+          code: "HAS_WEB_ADDRESSES",
+          message: `Close ${node.name}'s web addresses before renaming it.`,
+        },
+        409,
+      );
+    }
     await announce(context.env, ["fleet"]);
     return context.json({ name: body.data.name });
   });
@@ -148,6 +163,35 @@ export function registerNodeRoutes(app: KrynodesApp): void {
             message: `Remove ${node.name} from its ⋯ menu first.`,
           },
           409,
+        );
+      }
+    }
+    if (!isSetUp(context.env)) {
+      const address = await db
+        .prepare(
+          "SELECT 1 FROM web_addresses WHERE node_id = ?1 UNION ALL SELECT 1 FROM tunnels WHERE node_id = ?1",
+        )
+        .bind(id)
+        .first();
+      if (address) {
+        return context.json(
+          {
+            code: "NOT_SET_UP",
+            message: `Set the Cloudflare token to remove ${node.name}'s web addresses first.`,
+          },
+          409,
+        );
+      }
+    } else {
+      try {
+        await cleanNode(context.env, id);
+      } catch (error) {
+        return context.json(
+          {
+            code: "CLOUDFLARE",
+            message: `Cloudflare refused to remove ${node.name}'s web addresses: ${reason(error)}.`,
+          },
+          502,
         );
       }
     }

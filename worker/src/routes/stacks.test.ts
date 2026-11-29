@@ -308,9 +308,16 @@ describe("action output", () => {
       "fetch",
       vi.fn(async () => new Response("{}", { status: 500 })),
     );
-    worker.scheduled({} as ScheduledController, env, {
-      waitUntil: (promise: Promise<unknown>) => waits.push(promise),
-    } as unknown as ExecutionContext);
+    worker.scheduled(
+      {
+        cron: "7 * * * *",
+        scheduledTime: Date.parse("2026-11-29T03:07:00Z"),
+      } as ScheduledController,
+      env,
+      {
+        waitUntil: (promise: Promise<unknown>) => waits.push(promise),
+      } as unknown as ExecutionContext,
+    );
     await Promise.allSettled(waits);
     vi.unstubAllGlobals();
     expect(
@@ -459,6 +466,7 @@ describe("stack actions", () => {
       ["unit", "ssh.service"],
       ["unit", "systemd-resolved.service"],
       ["container", "krynodes-tunnel"],
+      ["container", "krynodes-gate"],
     ] as const) {
       expect(
         await status(

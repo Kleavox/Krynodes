@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/wire.json";
 import { NETWORK_VERBS } from "./network";
 import { STACK_ACTIONS } from "./stacks";
+import { WEB_ACTIONS } from "./web";
 import {
   COMMAND_ACTIONS,
   COMMAND_KINDS,
@@ -224,6 +225,7 @@ describe("the stack messages", () => {
       "container",
       "unit",
       "docker",
+      "web",
     ]);
     for (const kind of COMMAND_KINDS) {
       const verbs = COMMAND_ACTIONS[kind];
@@ -236,6 +238,8 @@ describe("the stack messages", () => {
       }
     }
     expect(COMMAND_ACTIONS.stack).toBe(STACK_ACTIONS.stack);
+    expect(COMMAND_ACTIONS.web).toBe(WEB_ACTIONS);
+    expect(fromHub(command("web", "restart"))).toBe(false);
     expect(Object.isFrozen(NETWORK_VERBS)).toBe(true);
     expect(COMMAND_ACTIONS.network).toBe(NETWORK_VERBS);
     expect(() => (NETWORK_VERBS as string[]).push("tighten")).toThrow();

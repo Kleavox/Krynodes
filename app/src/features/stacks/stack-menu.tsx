@@ -6,12 +6,14 @@ import { ActionDialog, type Ask } from "@/features/actions/action-dialog";
 import { AddCheckDialog } from "@/features/checks/check-dialog";
 import { useRefreshStacks } from "@/lib/api";
 import type { Access } from "@/lib/stacks";
+import type { WebAddress } from "@/lib/web";
 import type { FleetNode, StackNode } from "@/types";
 
 import { LogsDialog } from "./logs-dialog";
 import { AccessChoice, NewStackDialog } from "./new-stack-dialog";
+import { WebAddressDialog } from "./web-address-dialog";
 
-type Opens = "edit" | "logs" | "check" | "adopt";
+type Opens = "edit" | "logs" | "check" | "adopt" | "web";
 
 export interface MenuItem {
   label: string;
@@ -46,7 +48,11 @@ const verb = (
   },
 });
 
-export function stackItems(entry: StackNode, stack: StackEntry): MenuItem[] {
+export function stackItems(
+  entry: StackNode,
+  stack: StackEntry,
+  addresses: WebAddress[] = [],
+): MenuItem[] {
   if (!entry.online) return offline(entry.name);
   const name = stack.project;
   const run = (
@@ -91,13 +97,16 @@ export function stackItems(entry: StackNode, stack: StackEntry): MenuItem[] {
       `${name} restarts. What it serves is away for a moment.`,
     ),
     { label: "Logs", opens: "logs" },
+    { label: "Web Address", opens: "web" },
     { label: "Add Check", opens: "check" },
-    run(
-      "remove",
-      "Remove",
-      `${name} stops and waits in Removed for 7 days. Restore brings it back; Delete Permanently deletes it, its folder, its volumes and its checks.`,
-      true,
-    ),
+    addresses[0]
+      ? { label: `Close the web address ${addresses[0].hostname} first.` }
+      : run(
+          "remove",
+          "Remove",
+          `${name} stops and waits in Removed for 7 days. Restore brings it back; Delete Permanently deletes it, its folder, its volumes and its checks.`,
+          true,
+        ),
   ];
 }
 
@@ -240,11 +249,13 @@ export function StackMenu({
   stack,
   node,
   servers,
+  addresses,
 }: {
   entry: StackNode;
   stack: StackEntry;
   node: FleetNode | undefined;
   servers: StackNode[];
+  addresses: WebAddress[];
 }) {
   const [open, setOpen] = useState<Opens | null>(null);
   const close = () => setOpen(null);
@@ -260,7 +271,7 @@ export function StackMenu({
     <>
       <VerbMenu
         label={`Actions for ${stack.project}`}
-        items={stackItems(entry, stack)}
+        items={stackItems(entry, stack, addresses)}
         node={node}
         onOpen={setOpen}
       />
@@ -290,6 +301,14 @@ export function StackMenu({
       )}
       {open === "adopt" && node && (
         <AdoptDialog node={node} project={stack.project} onClose={close} />
+      )}
+      {open === "web" && node && (
+        <WebAddressDialog
+          node={node}
+          entry={entry}
+          stack={stack}
+          onClose={close}
+        />
       )}
     </>
   );

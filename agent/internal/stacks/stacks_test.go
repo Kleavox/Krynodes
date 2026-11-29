@@ -103,6 +103,35 @@ func TestVetReadsTheNormalisedConfig(t *testing.T) {
 	}
 }
 
+func TestNoStackJoinsKrynodesOwnNetwork(t *testing.T) {
+	dir := t.TempDir()
+	cases := map[string]func(map[string]any){
+		"external edge": func(config map[string]any) {
+			config["networks"] = map[string]any{"edge": map[string]any{"name": "krynodes-edge", "external": true}}
+		},
+		"edge by key": func(config map[string]any) {
+			config["networks"] = map[string]any{"krynodes-edge": map[string]any{"external": true}}
+		},
+		"edge as the network mode": func(config map[string]any) { appOf(config)["network_mode"] = "krynodes-edge" },
+		"the gate's network":       func(config map[string]any) { appOf(config)["network_mode"] = "container:krynodes-gate" },
+		"the tunnel's network":     func(config map[string]any) { appOf(config)["network_mode"] = "container:krynodes-tunnel" },
+	}
+	for name, change := range cases {
+		for _, access := range []string{"full", "contained"} {
+			_, config := fixture(t, "plain", dir)
+			change(config)
+			if err := Vet(config, dir, access); err == nil || err.Error() != "A stack cannot join Krynodes' own network krynodes-edge." {
+				t.Errorf("%s, %s: %v", name, access, err)
+			}
+		}
+	}
+	_, config := fixture(t, "plain", dir)
+	config["networks"] = map[string]any{"other": map[string]any{"name": "krynodes-other", "external": true}}
+	if err := Vet(config, dir, "full"); err == nil || err.Error() != "A stack cannot join Krynodes' own network krynodes-other." {
+		t.Errorf("another krynodes- network: %v", err)
+	}
+}
+
 func TestAContainedStackIsFittedAfterVetting(t *testing.T) {
 	dir := t.TempDir()
 	_, config := fixture(t, "plain", dir)

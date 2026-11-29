@@ -44,7 +44,7 @@ import {
 } from "@/lib/stacks";
 import type { ActionRow, FleetNode, StackNode } from "@/types";
 
-const FIELD =
+export const FIELD =
   "w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-2 font-mono text-xs shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30";
 
 export function AccessChoice({

@@ -181,3 +181,64 @@ export async function sendOfflineEmail(
     },
   });
 }
+
+export async function sendTokenEmail(env: Env, expires: string): Promise<void> {
+  const date = utcTime(expires);
+  const intro = `The Cloudflare token for Krynodes expires on ${date}. Make a new one with the same permissions and set it with wrangler secret put CF_API_TOKEN.`;
+  await deliver(env, {
+    title: "[Krynodes] The Cloudflare token expires soon",
+    preheader: intro,
+    badge: "Token",
+    heading: "The Cloudflare token expires soon",
+    intro,
+    rows: [["Expires", date]],
+    action: {
+      label: "Open Krynodes",
+      href: new URL("/", env.PUBLIC_ORIGIN).toString(),
+    },
+  });
+}
+
+export async function sendConnectorEmail(
+  env: Env,
+  server: string,
+  connectors: number,
+): Promise<void> {
+  const heading = `A second connector on ${server}'s tunnel`;
+  const intro = `${connectors} connectors are attached to the Cloudflare tunnel of ${server}; only the server itself should be. Someone holding the Cloudflare token may be receiving its web traffic. Revoke the token under My Profile → API Tokens, put a new one in with wrangler secret put CF_API_TOKEN, then close every web address on ${server}: closing the last one deletes the tunnel and every connector on it. Opening an address again makes a new tunnel.`;
+  await deliver(env, {
+    title: `[Krynodes] ${heading}`,
+    preheader: intro,
+    badge: "Tunnel",
+    heading,
+    intro,
+    rows: [
+      ["Server", server],
+      ["Connectors", String(connectors)],
+    ],
+    action: {
+      label: "Open Stacks",
+      href: new URL("/stacks", env.PUBLIC_ORIGIN).toString(),
+    },
+  });
+}
+
+export async function sendRemoteConfigEmail(
+  env: Env,
+  server: string,
+): Promise<void> {
+  const heading = `${server}'s tunnel takes its rules from Cloudflare`;
+  const intro = `The Cloudflare tunnel of ${server} was switched to take its rules from Cloudflare instead of the server. Krynodes never does this; someone holding the Cloudflare token may be routing its web traffic. Revoke the token under My Profile → API Tokens, put a new one in with wrangler secret put CF_API_TOKEN, then close every web address on ${server}: closing the last one deletes the tunnel and every connector on it. Opening an address again makes a new tunnel.`;
+  await deliver(env, {
+    title: `[Krynodes] ${heading}`,
+    preheader: intro,
+    badge: "Tunnel",
+    heading,
+    intro,
+    rows: [["Server", server]],
+    action: {
+      label: "Open Stacks",
+      href: new URL("/stacks", env.PUBLIC_ORIGIN).toString(),
+    },
+  });
+}

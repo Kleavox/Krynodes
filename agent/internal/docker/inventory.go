@@ -52,6 +52,7 @@ const (
 	maxTitle      = 64
 	maxSkipped    = 1024
 	tunnel        = "krynodes-tunnel"
+	gate          = "krynodes-gate"
 )
 
 var collectTimeout = 30 * time.Second
@@ -119,7 +120,7 @@ func matchesAny(patterns []*regexp.Regexp, name string) bool {
 
 func Protected(kind, name string) bool {
 	if kind == "container" {
-		return name == tunnel
+		return name == tunnel || name == gate
 	}
 	return kind == "unit" && matchesAny(protectedUnits, name)
 }

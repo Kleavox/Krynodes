@@ -217,6 +217,70 @@ describe("PATCH /api/nodes/:id", () => {
     ).toBe(200);
   });
 
+  it("refuses to rename a server that still has web addresses", async () => {
+    const { db, send, hub } = await fleet();
+    await db
+      .prepare(
+        "INSERT INTO web_addresses (hostname, node_id, project, state, created_at, updated_at) VALUES ('blog-server-1.example.test', 'n1', 'blog', 'open', 'x', 'x')",
+      )
+      .run();
+    const response = await send("PATCH", "/api/nodes/n1", { name: "web" });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      code: "HAS_WEB_ADDRESSES",
+      message: "Close server-1's web addresses before renaming it.",
+    });
+    expect(
+      await db.prepare("SELECT name FROM nodes WHERE id = 'n1'").first(),
+    ).toEqual({ name: "server-1" });
+    expect(hub.calls).toEqual([]);
+    expect((await send("PATCH", "/api/nodes/n2", { name: "web" })).status).toBe(
+      200,
+    );
+  });
+
+  it("refuses a rename when an address arrives just before the update", async () => {
+    const harness = await fleet();
+    const { db } = harness;
+    harness.env.DB = {
+      prepare: (sql: string) =>
+        sql.startsWith("UPDATE nodes SET name")
+          ? {
+              bind: (...values: unknown[]) => ({
+                run: async () => {
+                  await db
+                    .prepare(
+                      "INSERT OR IGNORE INTO web_addresses (hostname, node_id, project, state, created_at, updated_at) VALUES ('blog-server-1.example.test', 'n1', 'blog', 'opening', 'x', 'x')",
+                    )
+                    .run();
+                  return db
+                    .prepare(sql)
+                    .bind(...values)
+                    .run();
+                },
+              }),
+            }
+          : db.prepare(sql),
+      batch: db.batch.bind(db),
+    } as unknown as D1Database;
+    const response = await harness.send("PATCH", "/api/nodes/n1", {
+      name: "web",
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      code: "HAS_WEB_ADDRESSES",
+      message: "Close server-1's web addresses before renaming it.",
+    });
+    expect(
+      await db.prepare("SELECT name FROM nodes WHERE id = 'n1'").first(),
+    ).toEqual({ name: "server-1" });
+    expect(harness.hub.calls).toEqual([]);
+    const gone = await harness.send("PATCH", "/api/nodes/none", {
+      name: "web",
+    });
+    expect(gone.status).toBe(404);
+  });
+
   it("refuses a name with control characters", async () => {
     const { db, send } = await fleet();
     for (const name of [

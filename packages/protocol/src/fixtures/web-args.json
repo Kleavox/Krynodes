@@ -1,0 +1,893 @@
+{
+  "valid": [
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "example",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": "owner@example.test"
+      }
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "example",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": "owner@example.test,second.person+tag@example.test"
+      }
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "example",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": "user1@example.test,user2@example.test,user3@example.test,user4@example.test,user5@example.test,user6@example.test,user7@example.test,user8@example.test,user9@example.test,user10@example.test,user11@example.test,user12@example.test,user13@example.test,user14@example.test,user15@example.test,user16@example.test"
+      }
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "example",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.example.test"
+      }
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      }
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "1",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      }
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "65535",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      }
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "my-blog_2",
+        "service": "web.app_1",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      }
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "mode": "everyone"
+      }
+    },
+    {
+      "action": "close",
+      "args": {}
+    }
+  ],
+  "invalid": [
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "example",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": "owner@example.test",
+        "path": "/admin"
+      },
+      "why": "a path key on an allow address"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone",
+        "path": "/admin"
+      },
+      "why": "a path key on an everyone address"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone",
+        "team": "example"
+      },
+      "why": "team with everyone"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      "why": "aud with everyone"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone",
+        "emails": "owner@example.test"
+      },
+      "why": "emails with everyone"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "example",
+        "emails": "owner@example.test"
+      },
+      "why": "allow without aud"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": "owner@example.test"
+      },
+      "why": "allow without team"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "example",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      "why": "allow without emails"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "example",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": ""
+      },
+      "why": "allow with empty emails"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "example",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": "user1@example.test,user2@example.test,user3@example.test,user4@example.test,user5@example.test,user6@example.test,user7@example.test,user8@example.test,user9@example.test,user10@example.test,user11@example.test,user12@example.test,user13@example.test,user14@example.test,user15@example.test,user16@example.test,user17@example.test"
+      },
+      "why": "17 emails"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "example",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": "owner@example.test,owner@example.test"
+      },
+      "why": "a duplicate email"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "example",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": "Owner@example.test"
+      },
+      "why": "an uppercase email"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "example",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": "owner@example.test, second@example.test"
+      },
+      "why": "a space after the comma"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "example",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": "owner@example.test,"
+      },
+      "why": "a trailing comma"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "example",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": "owner"
+      },
+      "why": "an email without a domain"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "example",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.test"
+      },
+      "why": "a 65-character local part"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "example",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": "own er@example.test"
+      },
+      "why": "an email with a space"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "Example",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": "owner@example.test"
+      },
+      "why": "an uppercase team"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "ex.ample",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": "owner@example.test"
+      },
+      "why": "a team with a dot"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": "owner@example.test"
+      },
+      "why": "an empty team"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "example",
+        "aud": "0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emails": "owner@example.test"
+      },
+      "why": "a 48-character aud"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "allow",
+        "team": "example",
+        "aud": "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
+        "emails": "owner@example.test"
+      },
+      "why": "an uppercase aud"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "0",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "port 0"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "65536",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "port 65536"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "port with a leading zero"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "80a",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "port with a letter"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "-1",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "a negative port"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "an empty port"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": 8080,
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "a number instead of a string"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "public"
+      },
+      "why": "a mode that does not exist"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "Everyone"
+      },
+      "why": "an uppercase mode"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "no mode"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3F1C9A52-6E0B-4D7A-8C21-5B9D0E7A4F13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "an uppercase UUID"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a526e0b4d7a8c215b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "a UUID without dashes"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "no tunnel"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f9",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "a 31-character account"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "A1B2C3D4E5F60718293A4B5C6D7E8F90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "an uppercase account"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "g1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "a non-hex account"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "mode": "everyone"
+      },
+      "why": "no credentials"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "",
+        "mode": "everyone"
+      },
+      "why": "empty credentials"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "mode": "everyone"
+      },
+      "why": "credentials past 4096"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2+/==",
+        "mode": "everyone"
+      },
+      "why": "credentials that are not b64url"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "Blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "an uppercase project"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "../blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "a project with a path"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web app",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "a service with a space"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "an empty service"
+    },
+    {
+      "action": "open",
+      "args": {
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "no project"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "no service"
+    },
+    {
+      "action": "open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone",
+        "host": "blog.example.test"
+      },
+      "why": "an unknown key"
+    },
+    {
+      "action": "open",
+      "args": {},
+      "why": "no arguments"
+    },
+    {
+      "action": "open",
+      "args": null,
+      "why": "null arguments"
+    },
+    {
+      "action": "open",
+      "args": [],
+      "why": "an array of arguments"
+    },
+    {
+      "action": "open",
+      "args": "everyone",
+      "why": "a string of arguments"
+    },
+    {
+      "action": "close",
+      "args": {
+        "project": "blog"
+      },
+      "why": "close with a project"
+    },
+    {
+      "action": "close",
+      "args": {
+        "path": "/"
+      },
+      "why": "close with a path"
+    },
+    {
+      "action": "close",
+      "args": {
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13"
+      },
+      "why": "close with a tunnel"
+    },
+    {
+      "action": "close",
+      "args": null,
+      "why": "close with null"
+    },
+    {
+      "action": "close",
+      "args": [],
+      "why": "close with an array"
+    },
+    {
+      "action": "restart",
+      "args": {},
+      "why": "an action that does not exist"
+    },
+    {
+      "action": "Open",
+      "args": {
+        "project": "blog",
+        "service": "web",
+        "port": "8080",
+        "tunnel": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "mode": "everyone"
+      },
+      "why": "an uppercase action"
+    },
+    {
+      "action": "",
+      "args": {},
+      "why": "an empty action"
+    }
+  ]
+}

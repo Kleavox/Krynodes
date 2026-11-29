@@ -14,6 +14,7 @@ import {
   inventorySchema,
   STACK_ACTIONS,
 } from "./stacks";
+import { WEB_ACTIONS } from "./web";
 
 export const WIRE_VERSION = 1;
 
@@ -45,6 +46,7 @@ export const COMMAND_KINDS = [
   "container",
   "unit",
   "docker",
+  "web",
 ] as const;
 
 export type CommandKind = (typeof COMMAND_KINDS)[number];
@@ -55,6 +57,7 @@ export const COMMAND_ACTIONS: Record<CommandKind, readonly string[]> = {
   host: ["restart"],
   network: NETWORK_VERBS,
   ...STACK_ACTIONS,
+  web: WEB_ACTIONS,
 };
 
 const nodeId = z.string().uuid();

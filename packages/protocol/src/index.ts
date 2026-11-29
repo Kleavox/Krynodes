@@ -43,6 +43,7 @@ export {
   type NetworkTest,
   type StackNetwork,
 } from "./network";
+export { cipherKey, joinBytes, seal } from "./seal";
 export {
   checkSchema,
   checksSchema,
@@ -62,6 +63,15 @@ export {
   type UnitEntry,
 } from "./stacks";
 export { agentSupported, compareVersions, MIN_AGENT } from "./versions";
+export {
+  WEB_ACTIONS,
+  WEB_MODES,
+  webArgsValid,
+  webEmails,
+  webHostname,
+  webPort,
+  type WebMode,
+} from "./web";
 export {
   agentMessageSchema,
   COMMAND_ACTIONS,

@@ -28,6 +28,7 @@ import (
 	"github.com/Kleavox/krynodes/agent/internal/config"
 	"github.com/Kleavox/krynodes/agent/internal/daemon"
 	"github.com/Kleavox/krynodes/agent/internal/docker"
+	"github.com/Kleavox/krynodes/agent/internal/gate"
 	"github.com/Kleavox/krynodes/agent/internal/host"
 	"github.com/Kleavox/krynodes/agent/internal/mesh"
 	"github.com/Kleavox/krynodes/agent/internal/platform"
@@ -38,6 +39,7 @@ import (
 	"github.com/Kleavox/krynodes/agent/internal/stream"
 	"github.com/Kleavox/krynodes/agent/internal/trust"
 	"github.com/Kleavox/krynodes/agent/internal/update"
+	"github.com/Kleavox/krynodes/agent/internal/web"
 )
 
 var version = "dev"
@@ -52,7 +54,7 @@ const (
 	unitName    = "krynodes.service"
 	ackWait     = 10 * time.Second
 	updateGrace = 10 * time.Second
-	usage       = "usage: kry run | enroll --endpoint <url> --token <code> --origin <dashboard> --trust <id.alg.key,...> | install-service | uninstall-service [--delete-apps] | self-update | trust --reset --origin <dashboard> --trust <id.alg.key,...> | network fingerprint | network rules | guard | version"
+	usage       = "usage: kry run | enroll --endpoint <url> --token <code> --origin <dashboard> --trust <id.alg.key,...> | install-service | uninstall-service [--delete-apps] | self-update | trust --reset --origin <dashboard> --trust <id.alg.key,...> | network fingerprint | network rules | guard | gate --config <path> | version"
 )
 
 const unit = `[Unit]
@@ -115,6 +117,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		err = resetTrust(args[1:], stdout)
 	case args[0] == "guard" && bare:
 		err = guardCommand()
+	case args[0] == "gate":
+		err = gateCommand(args[1:], stdout, stderr)
 	case args[0] == "network" && len(args) == 2 && (args[1] == "fingerprint" || args[1] == "rules"):
 		err = networkCommand(args[1], stdout)
 	default:
@@ -331,6 +335,10 @@ func runDaemon(args []string) error {
 		Sealing:  key,
 		Platform: platform.Env{Run: platform.Runner(runCommand), Executable: executable, Prove: proveGuard(runCommand)}}
 	maps.Copy(d.Handlers, stacks.Handlers(apps))
+	addresses := web.Env{Run: runCommand, State: stateDir, Executable: executable, Now: time.Now, Wait: 30 * time.Second, Name: network.OwnName,
+		Unseal: func(sealed string) ([]byte, error) { return seal.Open(key, sealed) },
+		Stacks: web.Own{Stack: apps.OwnStack, Container: apps.ContainerOf}, Guard: apps.Contain}
+	maps.Copy(d.Handlers, web.Handlers(addresses))
 	client.Hello = func() any { return hello(currentFacts(), sealKey, d.Trust(), network.Hello(ctx)) }
 	client.Connected = func() {
 		d.Resend()
@@ -343,6 +351,7 @@ func runDaemon(args []string) error {
 	go docker.Watch(ctx, runCommand, client.Send, checks, apps.Meta(ctx))
 	go apps.GuardContained(ctx, 10*time.Second)
 	go apps.SweepRemoved(ctx, time.Hour)
+	go addresses.Keep(ctx, 30*time.Second)
 	go network.Guard(ctx, 10*time.Second)
 	go network.WatchLinks(ctx, 10*time.Second)
 	go d.Start(ctx)
@@ -458,6 +467,21 @@ func localMesh(state string) *mesh.Mesh {
 			return seal.Public(key)
 		},
 	}
+}
+
+func gateCommand(args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("gate", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	path := flags.String("config", "", "")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *path == "" || flags.NArg() != 0 {
+		return errors.New("usage: kry gate --config <path>")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	return gate.Run(ctx, *path, gate.Client(), time.Now, log.New(stdout, "", log.LstdFlags).Printf)
 }
 
 func guardCommand() error {
@@ -603,6 +627,7 @@ func uninstallService(deleteApps bool, stdout io.Writer) error {
 	if err := localMesh(stateDir).Leave(ctx); err != nil {
 		problems = append(problems, err.Error())
 	}
+	problems = append(problems, web.Remove(ctx, runCommand, stateDir)...)
 	said, kept, stayed := stacks.Uninstall(ctx, platform.Env{Run: platform.Runner(runCommand)}, stateDir, deleteApps)
 	problems = append(problems, kept...)
 	for _, line := range said {

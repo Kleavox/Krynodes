@@ -16,6 +16,7 @@ import {
   sendOfflineEmail,
 } from "../lib/mail";
 import { clearOldOutput } from "../routes/actions";
+import { settle } from "../web/addresses";
 import { HubNetwork } from "./network";
 
 const AGENT = "agent";
@@ -805,6 +806,18 @@ export class FleetHub implements DurableObject {
     }
     if (finished?.kind === "network" && result.ok) {
       await this.network.result(nodeId, finished.action, result.message);
+    }
+    if (finished?.kind === "web") {
+      await settle(
+        this.env,
+        nodeId,
+        finished.action,
+        finished.name,
+        result.ok,
+        result.message,
+        result.id,
+      );
+      this.announce(["stacks"]);
     }
     const trusted = result.trust
       ? await this.storeTrust(nodeId, result.trust)

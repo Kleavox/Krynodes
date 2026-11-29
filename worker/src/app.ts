@@ -19,6 +19,7 @@ import { registerNetworkRoutes } from "./routes/network";
 import { registerNodeRoutes } from "./routes/nodes";
 import { registerReleaseRoutes } from "./routes/release";
 import { registerStackRoutes } from "./routes/stacks";
+import { registerWebRoutes } from "./routes/web";
 
 const app = new Hono<KrynodesEnv>();
 
@@ -99,6 +100,7 @@ registerNetworkRoutes(app);
 registerLaptopRoutes(app);
 registerStackRoutes(app);
 registerCheckRoutes(app);
+registerWebRoutes(app);
 
 app.get("/api/live", async (context) => {
   if (context.req.header("upgrade")?.toLowerCase() !== "websocket") {

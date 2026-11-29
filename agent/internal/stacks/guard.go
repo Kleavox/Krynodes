@@ -2,6 +2,7 @@ package stacks
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -17,6 +18,7 @@ const (
 	containChain = "KRY-CONTAINED"
 	dockerUser   = "DOCKER-USER"
 	bridges      = "krc+"
+	edgeBridge   = "krc-edge"
 	guardTimeout = 15 * time.Second
 )
 
@@ -45,6 +47,9 @@ func firewall(ctx context.Context, run docker.Runner, tool string, args ...strin
 var (
 	returns = [][]string{
 		{"-i", bridges, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "RETURN"},
+		{"-i", edgeBridge, "-o", edgeBridge, "-j", "RETURN"},
+		{"-i", edgeBridge, "-o", bridges, "-j", "DROP"},
+		{"-i", bridges, "-o", edgeBridge, "-j", "DROP"},
 		{"-i", bridges, "-o", bridges, "-j", "RETURN"},
 	}
 	drops = []struct {
@@ -135,11 +140,10 @@ func dropped(tool string, addr netip.Addr) bool {
 }
 
 func argvOf(key string) []string {
-	switch key {
-	case "established":
-		return returns[0]
-	case "bridge":
-		return returns[1]
+	for _, rule := range returns {
+		if own, _ := ownKey(strings.Join(rule, " ")); own == key {
+			return rule
+		}
 	}
 	proto, addr, _ := strings.Cut(key, " ")
 	return []string{"-i", bridges, "-d", addr, "-p", proto, "--dport", "53", "-j", "RETURN"}
@@ -199,6 +203,15 @@ func ruleShape(text string) (ruleParts, bool) {
 
 func ownKey(text string) (string, bool) {
 	found, ok := ruleShape(text)
+	plain := ok && found.from == "" && found.to == "" && found.proto == "" && found.dport == "" && len(found.states) == 0 && len(found.matches) == 0
+	switch {
+	case plain && found.in == edgeBridge && found.out == edgeBridge && found.jump == "RETURN":
+		return "edge", true
+	case plain && found.in == edgeBridge && found.out == bridges && found.jump == "DROP":
+		return "edge out", true
+	case plain && found.in == bridges && found.out == edgeBridge && found.jump == "DROP":
+		return "edge in", true
+	}
 	if !ok || found.in != bridges || found.jump != "RETURN" || found.from != "" {
 		return "", false
 	}
@@ -262,11 +275,12 @@ func joined(rules [][]string) []string {
 
 func onTop(rules []string, want []string) bool {
 	keys := ownKeys(rules)
-	top := 2 + len(want)
-	if len(keys) < top || keys[0] != "established" || keys[1] != "bridge" {
+	fixed := ownKeys(joined(returns))
+	top := len(fixed) + len(want)
+	if len(keys) < top || !slices.Equal(keys[:len(fixed)], fixed) {
 		return false
 	}
-	head := slices.Sorted(slices.Values(keys[2:top]))
+	head := slices.Sorted(slices.Values(keys[len(fixed):top]))
 	return slices.Equal(head, want) && !slices.ContainsFunc(keys[top:], func(key string) bool { return key != "" })
 }
 
@@ -282,7 +296,7 @@ func ours(rules []string) int {
 	return len(rules) - len(slices.DeleteFunc(ownKeys(rules), func(key string) bool { return key != "" }))
 }
 
-var errNotOnTop = errors.New("the rules that let replies and same-bridge traffic through are not above the drops after the repair")
+var errNotOnTop = errors.New("the rules that let replies and same-bridge traffic through, and keep krc-edge apart, are not above the drops after the repair")
 
 func topOfDockerUser(ctx context.Context, run docker.Runner, tool string, resolver [][]string) error {
 	err := repairDockerUser(ctx, run, tool, resolver)
@@ -320,7 +334,7 @@ func repairDockerUser(ctx context.Context, run docker.Runner, tool string, resol
 		}
 	}
 	if ours(rules) > 0 {
-		return fmt.Errorf("%s %s: the rules that let replies and same-bridge traffic through could not all be taken away", tool, dockerUser)
+		return fmt.Errorf("%s %s: the rules that let replies and same-bridge traffic through, and keep krc-edge apart, could not all be taken away", tool, dockerUser)
 	}
 	block := append(slices.Clone(returns), resolver...)
 	for index := len(block) - 1; index >= 0; index-- {
@@ -335,6 +349,38 @@ func repairDockerUser(ctx context.Context, run docker.Runner, tool string, resol
 		return fmt.Errorf("%s %s: %w", tool, dockerUser, errNotOnTop)
 	}
 	return nil
+}
+
+var ErrNftables = errors.New(`Docker on this server uses its nftables firewall backend, which Krynodes' firewall guard cannot work with; set "firewall-backend": "iptables" in /etc/docker/daemon.json and restart Docker.`)
+
+func firewallBackend(ctx context.Context, run docker.Runner) error {
+	ctx, cancel := context.WithTimeout(ctx, guardTimeout)
+	defer cancel()
+	output, _, err := run(ctx, "docker", "info", "--format", "{{json .FirewallBackend}}")
+	text := strings.TrimSpace(string(output))
+	unread := func(why string) error {
+		return fmt.Errorf("Krynodes could not read Docker's firewall backend: %s", why)
+	}
+	if err != nil {
+		if strings.Contains(text, "can't evaluate field FirewallBackend") {
+			return nil
+		}
+		if said := clip(text, maxComposeError); said != "" {
+			return unread(said)
+		}
+		return unread(err.Error())
+	}
+	if text == "" {
+		return nil
+	}
+	var backend *struct{ Driver string }
+	if json.NewDecoder(strings.NewReader(text)).Decode(&backend) != nil {
+		return unread(clip(text, maxComposeError))
+	}
+	if backend == nil || !strings.Contains(backend.Driver, "nftables") {
+		return nil
+	}
+	return ErrNftables
 }
 
 func Guard(ctx context.Context, run docker.Runner) error {
@@ -393,7 +439,7 @@ func Unguard(ctx context.Context, run docker.Runner) {
 		listed, _ := firewall(ctx, run, tool, "-S", dockerUser)
 		for _, rule := range dockerUserRules(listed) {
 			fields := strings.Fields(rule)
-			if (strings.HasSuffix(rule, "-j DROP") || strings.HasSuffix(rule, "-j RETURN")) && slices.Contains(fields, bridges) {
+			if (strings.HasSuffix(rule, "-j DROP") || strings.HasSuffix(rule, "-j RETURN")) && (slices.Contains(fields, bridges) || slices.Contains(fields, edgeBridge)) {
 				firewall(ctx, run, tool, append([]string{"-D", dockerUser}, fields...)...)
 			}
 		}

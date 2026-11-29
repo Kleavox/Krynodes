@@ -101,6 +101,8 @@ export function isValidTarget(kind: string, name: string): boolean {
 }
 
 export function isProtected(kind: "container" | "unit", name: string): boolean {
-  if (kind === "container") return name === "krynodes-tunnel";
+  if (kind === "container") {
+    return name === "krynodes-tunnel" || name === "krynodes-gate";
+  }
   return PROTECTED_UNITS.some((pattern) => pattern.test(name));
 }

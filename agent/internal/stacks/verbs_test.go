@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"os"
 	"path/filepath"
@@ -47,7 +48,7 @@ const (
 	guardRuns     = "ExecStartPre={ path=/usr/local/bin/kry ; argv[]=/usr/local/bin/kry guard ; ignore_errors=no ; status=0/0 }\n"
 )
 
-const guardedChain = "-N DOCKER-USER\n-A DOCKER-USER -i krc+ -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN\n-A DOCKER-USER -i krc+ -o krc+ -j RETURN\n"
+const guardedChain = "-N DOCKER-USER\n-A DOCKER-USER -i krc+ -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN\n-A DOCKER-USER -i krc-edge -o krc-edge -j RETURN\n-A DOCKER-USER -i krc-edge -o krc+ -j DROP\n-A DOCKER-USER -i krc+ -o krc-edge -j DROP\n-A DOCKER-USER -i krc+ -o krc+ -j RETURN\n"
 
 type reply struct {
 	has    string
@@ -1113,5 +1114,150 @@ func TestTheLargestSaveIsTakenAndBothPartsOpenWithTheNodesKey(t *testing.T) {
 		if err != nil || string(plain) != want {
 			t.Fatalf("%s did not open to what was sealed: %v", field, err)
 		}
+	}
+}
+
+func TestTheWebLookupsSeeOnlyThisServersStacks(t *testing.T) {
+	f := newFake()
+	e := testEnv(t, f)
+	managed(t, e, saving("contained", ""))
+	if !e.OwnStack("web") || e.OwnStack("other") || e.OwnStack("../web") {
+		t.Fatal("only a stack Krynodes manages is its own")
+	}
+	if err := e.changeBin(func(bin map[string]removal) { bin["web"] = removal{RemovedAt: testNow} }); err != nil {
+		t.Fatal(err)
+	}
+	if e.OwnStack("web") {
+		t.Fatal("a removed stack is not served")
+	}
+	f.on("label=com.docker.compose.service=app --filter status=running --format {{.Names}}", "web-app-2\nweb-app-1\n")
+	name, err := e.ContainerOf(context.Background(), "web", "app")
+	if err != nil || name != "web-app-1" || f.called("--filter label=com.docker.compose.project=web --filter label=com.docker.compose.service=app --filter status=running") != 1 {
+		t.Fatalf("container: %q %v %v", name, err, f.calls)
+	}
+	if name, err := e.ContainerOf(context.Background(), "web", "db"); name != "" || err != nil {
+		t.Fatalf("no running container: %q %v", name, err)
+	}
+	f.fail("label=com.docker.compose.service=api", "Cannot connect to the Docker daemon")
+	if _, err := e.ContainerOf(context.Background(), "web", "api"); err == nil {
+		t.Fatal("a Docker failure is not a missing container")
+	}
+}
+
+const backendQuery = "docker info --format {{json .FirewallBackend}}"
+
+func TestAContainedDeployIsRefusedOnDockersNftablesBackend(t *testing.T) {
+	f := newFake()
+	e := testEnv(t, f)
+	managed(t, e, saving("contained", ""))
+	f.on(backendQuery, `{"Driver":"nftables","Info":[["ReloadedAt","2026-11-29T00:00:00Z"]]}`+"\n")
+	_, err := e.do(t, command("stack", "web", "deploy", nil))
+	if err == nil || err.Error() != `Docker on this server uses its nftables firewall backend, which Krynodes' firewall guard cannot work with; set "firewall-backend": "iptables" in /etc/docker/daemon.json and restart Docker.` {
+		t.Fatalf("err %v", err)
+	}
+	if f.called(" pull") > 0 || f.called(" up ") > 0 {
+		t.Fatalf("a stack ran on the nftables backend: %q", f.calls)
+	}
+}
+
+func TestOtherFirewallBackendsProceed(t *testing.T) {
+	for name, answer := range map[string]func(*fake){
+		"iptables":  func(f *fake) { f.on(backendQuery, `{"Driver":"iptables"}`+"\n") },
+		"firewalld": func(f *fake) { f.on(backendQuery, `{"Driver":"iptables+firewalld"}`+"\n") },
+		"null":      func(f *fake) { f.on(backendQuery, "null\n") },
+		"empty":     func(f *fake) { f.on(backendQuery, "") },
+		"template error": func(f *fake) {
+			f.fail(backendQuery, `template: :1:7: executing "" at <.FirewallBackend>: can't evaluate field FirewallBackend in type system.Info`)
+		},
+		"stderr after the answer": func(f *fake) { f.on(backendQuery, `{"Driver":"iptables"}`+"\nWARNING: No swap limit support\n") },
+	} {
+		f := newFake()
+		e := testEnv(t, f)
+		answer(f)
+		if err := e.Contain(context.Background()); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if f.called(backendQuery) != 1 || f.called("iptables -w") == 0 {
+			t.Errorf("%s: calls %q", name, f.calls)
+		}
+	}
+}
+
+func TestAnUnreadableFirewallBackendIsRefused(t *testing.T) {
+	for name, step := range map[string]struct {
+		set  func(*fake)
+		want string
+	}{
+		"nftables before stderr": {func(f *fake) {
+			f.on(backendQuery, `{"Driver":"nftables"}`+"\nWARNING: No swap limit support\n")
+		}, ErrNftables.Error()},
+		"daemon down": {func(f *fake) {
+			f.fail(backendQuery, "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?")
+		}, "Krynodes could not read Docker's firewall backend: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"},
+		"timeout": {func(f *fake) {
+			f.when(backendQuery, func() (string, error) { return "", errors.New("signal: killed") })
+		}, "Krynodes could not read Docker's firewall backend: signal: killed"},
+		"stderr first": {func(f *fake) {
+			f.on(backendQuery, "WARNING: something\n"+`{"Driver":"nftables"}`+"\n")
+		}, "Krynodes could not read Docker's firewall backend: WARNING: something\n" + `{"Driver":"nftables"}`},
+		"not an object": {func(f *fake) { f.on(backendQuery, `"nftables"`+"\n") }, `Krynodes could not read Docker's firewall backend: "nftables"`},
+	} {
+		f := newFake()
+		e := testEnv(t, f)
+		step.set(f)
+		if err := e.Contain(context.Background()); err == nil || err.Error() != step.want {
+			t.Errorf("%s: %v", name, err)
+		}
+		if f.called("iptables -w") != 0 {
+			t.Errorf("%s: the guard ran on an unknown backend: %q", name, f.calls)
+		}
+	}
+}
+
+func TestTheGuardLoopSaysOnceThatNftablesLeavesContainedStacksUnguarded(t *testing.T) {
+	f := newFake()
+	e := testEnv(t, f)
+	managed(t, e, saving("contained", ""))
+	var mu sync.Mutex
+	backend := `{"Driver":"nftables"}`
+	f.when(backendQuery, func() (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return backend, nil
+	})
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		e.GuardContained(ctx, time.Millisecond)
+		close(done)
+	}()
+	waitFor := func(calls int) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for f.called(backendQuery) < calls {
+			if time.Now().After(deadline) {
+				t.Fatalf("the loop stopped at %d checks", f.called(backendQuery))
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	waitFor(5)
+	mu.Lock()
+	backend = `{"Driver":"iptables"}`
+	mu.Unlock()
+	at := f.called(backendQuery)
+	waitFor(at + 5)
+	mu.Lock()
+	backend = `{"Driver":"nftables"}`
+	mu.Unlock()
+	at = f.called(backendQuery)
+	waitFor(at + 5)
+	cancel()
+	<-done
+	if count := strings.Count(logged.String(), ErrNftables.Error()); count != 2 {
+		t.Fatalf("said %d times:\n%s", count, logged.String())
 	}
 }

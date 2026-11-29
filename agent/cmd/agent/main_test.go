@@ -42,6 +42,19 @@ func TestVersionPrintsTheBuildVersion(t *testing.T) {
 	}
 }
 
+func TestGateRefusesAMissingOrBadConfig(t *testing.T) {
+	bad := filepath.Join(t.TempDir(), "gate.json")
+	if err := os.WriteFile(bad, []byte(`{"listen":[{"port":8080}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"gate"}, {"gate", "--config"}, {"gate", "--config", bad}, {"gate", "--config", bad, "extra"}, {"gate", "--config", filepath.Join(t.TempDir(), "gone.json")}} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, &stdout, &stderr); code == 0 || strings.Contains(stdout.String(), "gate ready") {
+			t.Errorf("%v exited %d and printed %q", args, code, stdout.String())
+		}
+	}
+}
+
 func TestAnythingElseIsRefusedWithExitTwo(t *testing.T) {
 	for _, args := range [][]string{nil, {"bogus"}, {"version", "extra"}, {"--version"}, {"install-service", "--config", "x"}, {"self-update", "now"}, {"network"}, {"network", "bogus"}, {"network", "rules", "now"}, {"guard", "now"}, {"guard", "--force"}} {
 		var stdout, stderr bytes.Buffer

@@ -88,6 +88,7 @@ describe("live updates", () => {
       ["actions"],
       ["network"],
       ["stacks"],
+      ["web"],
       ["checks"],
     ]);
   });
@@ -98,6 +99,7 @@ describe("live updates", () => {
     vi.advanceTimersByTime(300);
     expect(keys()).toContainEqual(["checks"]);
     expect(keys()).toContainEqual(["stacks"]);
+    expect(keys()).toContainEqual(["web"]);
   });
 
   it("ignores pongs and anything unreadable", () => {
@@ -124,18 +126,19 @@ describe("live updates", () => {
       ["actions"],
       ["network"],
       ["stacks"],
+      ["web"],
       ["checks"],
     ]);
   });
 
-  it("a stacks or checks announce refreshes only its own list", () => {
+  it("a stacks or checks announce refreshes only its own lists", () => {
     const { keys } = start();
     current().deliver(JSON.stringify({ type: "changed", topics: ["stacks"] }));
     vi.advanceTimersByTime(300);
-    expect(keys()).toEqual([["stacks"]]);
+    expect(keys()).toEqual([["stacks"], ["web"]]);
     current().deliver(JSON.stringify({ type: "changed", topics: ["checks"] }));
     vi.advanceTimersByTime(300);
-    expect(keys()).toEqual([["stacks"], ["checks"]]);
+    expect(keys()).toEqual([["stacks"], ["web"], ["checks"]]);
   });
 
   it("backs off further while the server stays away", () => {

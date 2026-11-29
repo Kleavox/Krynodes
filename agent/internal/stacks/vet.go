@@ -126,7 +126,38 @@ func CheckText(text, access string) error {
 	return nil
 }
 
+func krynodesNetwork(name string) error {
+	if strings.HasPrefix(name, "krynodes-") {
+		return fmt.Errorf("A stack cannot join Krynodes' own network %s.", name)
+	}
+	return nil
+}
+
+func ownNetworks(normalised map[string]any) error {
+	networks := asMap(normalised["networks"])
+	for _, key := range sortedKeys(networks) {
+		name := asText(asMap(networks[key])["name"])
+		if name == "" {
+			name = key
+		}
+		if err := krynodesNetwork(name); err != nil {
+			return err
+		}
+	}
+	services := asMap(normalised["services"])
+	for _, name := range sortedKeys(services) {
+		mode := asText(asMap(services[name])["network_mode"])
+		if strings.HasPrefix(strings.TrimPrefix(mode, "container:"), "krynodes-") {
+			return krynodesNetwork("krynodes-edge")
+		}
+	}
+	return nil
+}
+
 func Vet(normalised map[string]any, directory string, access string) error {
+	if err := ownNetworks(normalised); err != nil {
+		return err
+	}
 	switch access {
 	case "full":
 		services := asMap(normalised["services"])

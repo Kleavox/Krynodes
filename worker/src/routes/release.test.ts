@@ -42,7 +42,10 @@ describe("release routes", () => {
     latest("0.7.91");
     const pending: Promise<unknown>[] = [];
     await worker.scheduled(
-      { cron: "17 3 * * *", scheduledTime: 0 } as ScheduledController,
+      {
+        cron: "7 * * * *",
+        scheduledTime: Date.parse("2026-11-29T03:07:00Z"),
+      } as ScheduledController,
       env,
       {
         waitUntil: (promise: Promise<unknown>) => pending.push(promise),

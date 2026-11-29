@@ -405,7 +405,9 @@ func newTables() *tables {
 
 func (s *tables) rules(tool, chain string) []string { return s.chains[tool+" "+chain] }
 
-func (s *tables) seed(tool, chain string, rules ...string) { s.chains[tool+" "+chain] = rules }
+func (s *tables) seed(tool, chain string, rules ...string) {
+	s.chains[tool+" "+chain] = slices.Clone(rules)
+}
 
 func (s *tables) run(_ context.Context, name string, args ...string) ([]byte, int, error) {
 	s.calls = append(s.calls, strings.Join(append([]string{name}, args...), " "))
@@ -482,6 +484,9 @@ var (
 	establishedReturn = "-i krc+ -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN"
 	sameBridgeReturn  = "-i krc+ -o krc+ -j RETURN"
 	dockersOwnReturn  = "-j RETURN"
+	edgeRules         = []string{"-i krc-edge -o krc-edge -j RETURN", "-i krc-edge -o krc+ -j DROP", "-i krc+ -o krc-edge -j DROP"}
+	topRules          = append(append([]string{establishedReturn}, edgeRules...), sameBridgeReturn)
+	tops              = len(topRules)
 	wantDrops         = map[string][]string{
 		"iptables": {
 			"-i krc+ -d 10.0.0.0/8 -j DROP", "-i krc+ -d 172.16.0.0/12 -j DROP", "-i krc+ -d 192.168.0.0/16 -j DROP",
@@ -496,6 +501,10 @@ var (
 		},
 	}
 )
+
+func atTop(rules []string) bool {
+	return len(rules) >= tops && slices.Equal(rules[:tops], topRules)
+}
 
 func TestGuardKeepsContainedBridgesOffTheServer(t *testing.T) {
 	useResolvers(t, "", "")
@@ -539,10 +548,10 @@ func TestGuardReturnsEstablishedAndSameBridgeFirst(t *testing.T) {
 	above := func(t *testing.T, s *tables, tool string) {
 		t.Helper()
 		rules := s.rules(tool, "DOCKER-USER")
-		if len(rules) < 2 || rules[0] != establishedReturn || rules[1] != sameBridgeReturn {
-			t.Fatalf("%s DOCKER-USER does not start with the two RETURNs: %q", tool, rules)
+		if !atTop(rules) {
+			t.Fatalf("%s DOCKER-USER does not start with the RETURNs and the edge rules: %q", tool, rules)
 		}
-		for _, once := range []string{establishedReturn, sameBridgeReturn} {
+		for _, once := range topRules {
 			count := 0
 			for _, rule := range rules {
 				if rule == once {
@@ -554,7 +563,7 @@ func TestGuardReturnsEstablishedAndSameBridgeFirst(t *testing.T) {
 			}
 		}
 		for _, drop := range wantDrops[tool] {
-			if at := slices.Index(rules, drop); at < 2 {
+			if at := slices.Index(rules, drop); at < tops {
 				t.Fatalf("%s: %q sits at %d, not below the RETURNs: %q", tool, drop, at, rules)
 			}
 		}
@@ -599,7 +608,7 @@ func TestGuardReturnsEstablishedAndSameBridgeFirst(t *testing.T) {
 	}
 	for _, tool := range both {
 		above(t, grown, tool)
-		if count := len(grown.rules(tool, "DOCKER-USER")); count != 2+len(wantDrops[tool]) {
+		if count := len(grown.rules(tool, "DOCKER-USER")); count != tops+len(wantDrops[tool]) {
 			t.Fatalf("%s: %d rules after a drop came back", tool, count)
 		}
 	}
@@ -613,7 +622,7 @@ func TestGuardDropsEveryPrivateRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	for tool, want := range wantDrops {
-		got := slices.Clone(s.rules(tool, "DOCKER-USER")[2:])
+		got := slices.Clone(s.rules(tool, "DOCKER-USER")[tops:])
 		slices.Sort(got)
 		want = slices.Clone(want)
 		slices.Sort(want)
@@ -688,7 +697,7 @@ func TestUnguardTakesTheGuardAway(t *testing.T) {
 				return "", errors.New("exit status 1")
 			}
 		case strings.HasSuffix(call, " -S DOCKER-USER"):
-			return "-N DOCKER-USER\n-A DOCKER-USER -i krc+ -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN\n-A DOCKER-USER -i krc+ -o krc+ -j RETURN\n-A DOCKER-USER -d 169.254.169.254/32 -i krc+ -j DROP\n-A DOCKER-USER -j RETURN\n-A DOCKER-USER -d 10.88.0.0/16 -i krc+ -j DROP\n-A DOCKER-USER -i krc+ -m conntrack --ctorigdst 10.88.0.0/16 --ctstate DNAT -j DROP\n-A DOCKER-USER -i br-1 -j DROP\n", nil
+			return "-N DOCKER-USER\n-A DOCKER-USER -i krc+ -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN\n-A DOCKER-USER -i krc-edge -o krc-edge -j RETURN\n-A DOCKER-USER -i krc-edge -o krc+ -j DROP\n-A DOCKER-USER -i krc+ -o krc-edge -j DROP\n-A DOCKER-USER -i krc+ -o krc+ -j RETURN\n-A DOCKER-USER -d 169.254.169.254/32 -i krc+ -j DROP\n-A DOCKER-USER -j RETURN\n-A DOCKER-USER -d 10.88.0.0/16 -i krc+ -j DROP\n-A DOCKER-USER -i krc+ -m conntrack --ctorigdst 10.88.0.0/16 --ctstate DNAT -j DROP\n-A DOCKER-USER -i br-1 -j DROP\n", nil
 		}
 		return "", nil
 	}}
@@ -703,6 +712,9 @@ func TestUnguardTakesTheGuardAway(t *testing.T) {
 			tool+" -w -X KRY-CONTAINED",
 			tool+" -w -S DOCKER-USER",
 			tool+" -w -D DOCKER-USER -i krc+ -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN",
+			tool+" -w -D DOCKER-USER -i krc-edge -o krc-edge -j RETURN",
+			tool+" -w -D DOCKER-USER -i krc-edge -o krc+ -j DROP",
+			tool+" -w -D DOCKER-USER -i krc+ -o krc-edge -j DROP",
 			tool+" -w -D DOCKER-USER -i krc+ -o krc+ -j RETURN",
 			tool+" -w -D DOCKER-USER -d 169.254.169.254/32 -i krc+ -j DROP",
 			tool+" -w -D DOCKER-USER -d 10.88.0.0/16 -i krc+ -j DROP",
@@ -717,7 +729,7 @@ func TestUnguardTakesTheGuardAway(t *testing.T) {
 func TestUnguardRemovesTheReturns(t *testing.T) {
 	s := newTables()
 	for _, tool := range []string{"iptables", "ip6tables"} {
-		s.seed(tool, "DOCKER-USER", "-i eth9 -j ACCEPT", establishedReturn, sameBridgeReturn, wantDrops[tool][0], dockersOwnReturn)
+		s.seed(tool, "DOCKER-USER", append(append([]string{"-i eth9 -j ACCEPT"}, topRules...), wantDrops[tool][0], dockersOwnReturn)...)
 		s.seed(tool, "KRY-CONTAINED", "-j DROP")
 		s.seed(tool, "INPUT", "-i krc+ -j KRY-CONTAINED")
 	}
@@ -791,11 +803,11 @@ func guardsWith(t *testing.T, s *tables, tool string, resolvers []string) {
 		t.Fatal(err)
 	}
 	rules := s.rules(tool, "DOCKER-USER")
-	below := 2 + len(resolvers)
-	if len(rules) != below+len(wantDrops[tool]) || rules[0] != establishedReturn || rules[1] != sameBridgeReturn {
+	below := tops + len(resolvers)
+	if len(rules) != below+len(wantDrops[tool]) || !atTop(rules) {
 		t.Fatalf("%s DOCKER-USER %q", tool, rules)
 	}
-	if !slices.Equal(sorted(rules[2:below]), sorted(resolvers)) || !slices.Equal(sorted(rules[below:]), sorted(wantDrops[tool])) {
+	if !slices.Equal(sorted(rules[tops:below]), sorted(resolvers)) || !slices.Equal(sorted(rules[below:]), sorted(wantDrops[tool])) {
 		t.Fatalf("%s: the resolvers sit above the drops, and nothing else sits there: %q", tool, rules)
 	}
 }
@@ -819,8 +831,8 @@ func TestGuardKeepsTheServersResolversReachable(t *testing.T) {
 		t.Fatal(err)
 	}
 	rules := halfway.rules("iptables", "DOCKER-USER")
-	if len(rules) != 2+4+len(wantDrops["iptables"])+1 || rules[0] != establishedReturn || rules[1] != sameBridgeReturn ||
-		!slices.Equal(sorted(rules[2:6]), sorted(resolverRules("100.100.2.136", "10.0.0.2"))) || rules[len(rules)-1] != dockersOwnReturn {
+	if len(rules) != tops+4+len(wantDrops["iptables"])+1 || !atTop(rules) ||
+		!slices.Equal(sorted(rules[tops:tops+4]), sorted(resolverRules("100.100.2.136", "10.0.0.2"))) || rules[len(rules)-1] != dockersOwnReturn {
 		t.Fatalf("a pass that stopped halfway is put right, and Docker's own RETURN stays last: %q", rules)
 	}
 }
@@ -864,6 +876,9 @@ func TestARuleOfOursIsRecognisedByMeaning(t *testing.T) {
 		"-i krc+ -m state --state RELATED,ESTABLISHED -j RETURN":         "established",
 		"-i krc+ -o krc+ -j RETURN":                                      "bridge",
 		"-o krc+ -i krc+ -j RETURN":                                      "bridge",
+		"-i krc-edge -o krc-edge -j RETURN":                              "edge",
+		"-o krc+ -i krc-edge -j DROP":                                    "edge out",
+		"-i krc+ -o krc-edge -j DROP":                                    "edge in",
 		"-d 100.100.2.136/32 -i krc+ -p udp -m udp --dport 53 -j RETURN": "udp 100.100.2.136",
 		"-d fd00::53/128 -i krc+ -p tcp -m tcp --dport 53 -j RETURN":     "tcp fd00::53",
 		"-i krc+ -d 10.0.0.2 -p udp --dport 53 -j RETURN":                "udp 10.0.0.2",
@@ -879,6 +894,10 @@ func TestARuleOfOursIsRecognisedByMeaning(t *testing.T) {
 		"-i eth0 -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN",
 		"-i krc+ -o eth0 -j RETURN",
 		"-s 10.0.0.0/8 -i krc+ -o krc+ -j RETURN",
+		"-i krc-edge -o krc-edge -j DROP",
+		"-i krc-edge -o krc+ -j RETURN",
+		"-i krc-edge -o krc+ -p tcp -j DROP",
+		"-i krc-edge -o eth0 -j DROP",
 		"-i krc+ -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment a_b -j RETURN",
 		"-i krc+ ! -o krc+ -j RETURN",
 		"-d 10.0.0.0/8 -i krc+ -p udp -m udp --dport 53 -j RETURN",
@@ -934,7 +953,7 @@ func TestGuardKnowsItsRETURNsByMeaningNotByWording(t *testing.T) {
 			if pass > 0 && len(s.changes()) > 0 {
 				t.Fatalf("%s, pass %d: a settled chain is only checked: %q", name, pass, s.changes())
 			}
-			if len(stored()) != 2+2+len(wantDrops["iptables"]) || stored()[0] != establishedReturn || stored()[1] != sameBridgeReturn {
+			if len(stored()) != tops+2+len(wantDrops["iptables"]) || !atTop(stored()) {
 				t.Fatalf("%s, pass %d: the chain does not converge: %q", name, pass, stored())
 			}
 		}
@@ -943,7 +962,7 @@ func TestGuardKnowsItsRETURNsByMeaningNotByWording(t *testing.T) {
 		if err := Guard(context.Background(), s.run); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if len(stored()) != 2+2+len(wantDrops["iptables"]) || stored()[0] != establishedReturn || stored()[1] != sameBridgeReturn || count(establishedReturn) != 1 || count(sameBridgeReturn) != 1 {
+		if len(stored()) != tops+2+len(wantDrops["iptables"]) || !atTop(stored()) || slices.ContainsFunc(topRules, func(rule string) bool { return count(rule) != 1 }) {
 			t.Fatalf("%s: a repair adds nothing twice: %q", name, stored())
 		}
 	}
@@ -965,7 +984,7 @@ func TestGuardFailsLoudlyWhenItCannotPutTheRETURNsOnTop(t *testing.T) {
 	if err := Guard(context.Background(), kin.run); err != nil {
 		t.Fatalf("a RETURN iptables will not match against our argv is taken away by the text it printed: %v", err)
 	}
-	if kept := kin.rules("iptables", "DOCKER-USER"); slices.Contains(kept, alienReturn) || kept[0] != establishedReturn || kept[1] != sameBridgeReturn || kept[len(kept)-1] != "-j RETURN" || len(kept) != 2+len(wantDrops["iptables"])+1 {
+	if kept := kin.rules("iptables", "DOCKER-USER"); slices.Contains(kept, alienReturn) || !atTop(kept) || kept[len(kept)-1] != "-j RETURN" || len(kept) != tops+len(wantDrops["iptables"])+1 {
 		t.Fatalf("it converges with one copy of each: %q", kept)
 	}
 
@@ -996,7 +1015,7 @@ func TestGuardRepairsOnceMoreWhenAnotherPassDisturbsTheOrder(t *testing.T) {
 		t.Fatalf("a pass that finds the order disturbed repairs once more and settles: %v", err)
 	}
 	kept := s.rules("iptables", "DOCKER-USER")
-	if kept[0] != establishedReturn || kept[1] != sameBridgeReturn || slices.Index(kept[1:], establishedReturn) >= 0 || slices.Index(kept[2:], sameBridgeReturn) >= 0 {
+	if !atTop(kept) || slices.ContainsFunc(topRules, func(rule string) bool { return slices.Index(kept[tops:], rule) >= 0 }) {
 		t.Fatalf("one copy of each RETURN on top: %q", kept)
 	}
 
@@ -1024,7 +1043,7 @@ func TestAMeshResolverGetsNoRule(t *testing.T) {
 
 func TestUnguardRemovesTheResolverRules(t *testing.T) {
 	s := newTables()
-	s.seed("iptables", "DOCKER-USER", establishedReturn, sameBridgeReturn,
+	s.seed("iptables", "DOCKER-USER", establishedReturn, edgeRules[0], edgeRules[1], edgeRules[2], sameBridgeReturn,
 		"-d 100.100.2.136/32 -i krc+ -p udp -m udp --dport 53 -j RETURN", "-d 100.100.2.136/32 -i krc+ -p tcp -m tcp --dport 53 -j RETURN",
 		wantDrops["iptables"][0], dockersOwnReturn)
 	s.seed("ip6tables", "DOCKER-USER", establishedReturn, sameBridgeReturn,

@@ -62,6 +62,9 @@ describe("0001_init", () => {
       "node_trust",
       "nodes",
       "settings",
+      "tunnels",
+      "web_addresses",
+      "web_addresses_node_project",
     ]);
   });
 
@@ -192,5 +195,36 @@ describe("0001_init", () => {
         .bind("2026-11-22T00:00:00.000Z")
         .run(),
     ).rejects.toThrow(/CHECK/u);
+  });
+
+  it("0004_web checks modes, states and pending, and goes with the node", async () => {
+    const db = freshDb();
+    await addNode(db, "n1", "server-1");
+    const at = "2026-11-28T00:00:00.000Z";
+    await db
+      .prepare(
+        "INSERT INTO tunnels (node_id, tunnel_id, account, created_at) VALUES ('n1', 't1', 'a1', ?1)",
+      )
+      .bind(at)
+      .run();
+    const address = (mode: string | null, state: string, pending: string) =>
+      db
+        .prepare(
+          "INSERT INTO web_addresses (hostname, node_id, project, mode, state, pending, created_at, updated_at) VALUES (?1, 'n1', 'blog', ?2, ?3, ?4, ?5, ?5)",
+        )
+        .bind(`${state}-${mode}.example.test`, mode, state, pending, at)
+        .run();
+    await address(null, "opening", '{"mode":"allow"}');
+    await address("everyone", "open", "null");
+    for (const bad of [
+      () => address("path", "open", "null"),
+      () => address("allow", "closed", "null"),
+      () => address("allow", "failed", "not json"),
+    ]) {
+      await expect(bad()).rejects.toThrow(/CHECK/u);
+    }
+    await db.prepare("DELETE FROM nodes WHERE id = 'n1'").run();
+    expect(await count(db, "tunnels", "n1")).toBe(0);
+    expect(await count(db, "web_addresses", "n1")).toBe(0);
   });
 });

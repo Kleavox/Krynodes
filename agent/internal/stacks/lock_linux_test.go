@@ -54,7 +54,7 @@ func TestUnguardWaitsForAPassOfTheGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := newTables()
-	s.seed("iptables", "DOCKER-USER", establishedReturn, sameBridgeReturn)
+	s.seed("iptables", "DOCKER-USER", topRules...)
 	done := make(chan struct{})
 	go func() {
 		Unguard(context.Background(), s.run)

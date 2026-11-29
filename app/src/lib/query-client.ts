@@ -10,6 +10,7 @@ export const queryKeys = {
   network: ["network"],
   stacks: ["stacks"],
   checks: ["checks"],
+  web: ["web"],
 } as const;
 
 export function createQueryClient(): QueryClient {

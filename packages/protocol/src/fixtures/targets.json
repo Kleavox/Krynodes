@@ -26,7 +26,8 @@
     ["unit", "iptables.service"],
     ["unit", "ip6tables.service"],
     ["unit", "wg-quick@kry0.service"],
-    ["container", "krynodes-tunnel"]
+    ["container", "krynodes-tunnel"],
+    ["container", "krynodes-gate"]
   ],
   "allowed": [
     ["unit", "nginx.service"],

@@ -197,6 +197,9 @@ func (e Env) keepGuard(ctx context.Context) error {
 		if err := Guard(ctx, e.Run); err != nil {
 			problems = append(problems, fmt.Errorf("the guard of Contained stacks: %w", err))
 		}
+		if err := firewallBackend(ctx, e.Run); err != nil {
+			problems = append(problems, err)
+		}
 	}
 	if err := host.GuardInstalledDocker(ctx); err != nil && !errors.Is(err, platform.ErrNoDockerUnit) {
 		problems = append(problems, fmt.Errorf("Docker's guard drop-in: %w", err))

@@ -65,6 +65,7 @@ export function watch(client: QueryClient, url: string): () => void {
       }
       if (fleet || heard.has("stacks")) {
         void client.invalidateQueries({ queryKey: queryKeys.stacks });
+        void client.invalidateQueries({ queryKey: queryKeys.web });
       }
       if (fleet || heard.has("checks")) {
         void client.invalidateQueries({ queryKey: queryKeys.checks });

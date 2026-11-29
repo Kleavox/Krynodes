@@ -8,12 +8,14 @@ import {
   STACK_ACTIONS,
   stackArgsValid,
   type StackKind,
+  webArgsValid,
 } from "@krynodes/protocol";
 import { z } from "zod";
 
-import type { KrynodesApp } from "../env";
+import type { Env, KrynodesApp } from "../env";
 import { announce, sendCommand } from "../fleet/client";
 import { fromB64url } from "../lib/b64url";
+import { type Pending, teamOf } from "../web/addresses";
 import {
   invalidRequest,
   isMember,
@@ -94,6 +96,15 @@ async function stackRefusal(
     return `${name} is protected on ${server}.`;
   }
   if (kind !== "stack") return null;
+  if (action.action === "remove" || action.action === "purge") {
+    const address = await db
+      .prepare(
+        "SELECT hostname FROM web_addresses WHERE node_id = ? AND project = ? ORDER BY hostname LIMIT 1",
+      )
+      .bind(action.nodeId, name)
+      .first<{ hostname: string }>();
+    if (address) return `Close the web address ${address.hostname} first.`;
+  }
   const stored = await db
     .prepare("SELECT body FROM node_inventory WHERE node_id = ?")
     .bind(action.nodeId)
@@ -110,6 +121,79 @@ async function stackRefusal(
   }
   if (action.action === "restore" || action.action === "purge") return null;
   return runs ? null : `${server} has no stack named ${name}.`;
+}
+
+export async function webBusy(
+  db: D1Database,
+  hostname: string,
+  now = Date.now(),
+): Promise<string | null> {
+  const running = await db
+    .prepare(
+      "SELECT 1 FROM actions WHERE kind = 'web' AND name = ? AND status IN ('sent', 'running') AND created_at > ?",
+    )
+    .bind(hostname, new Date(now - NO_ANSWER_MS).toISOString())
+    .first();
+  return running ? `Wait for the last change to ${hostname} to finish.` : null;
+}
+
+async function webRefusal(
+  env: Env,
+  action: Action,
+  server: string,
+): Promise<string | null> {
+  const db = env.DB;
+  const command = signedCommandOf(action);
+  if (!command || command.name !== action.name) {
+    return `The signed command does not match this request for ${server}.`;
+  }
+  const args = command.args ?? {};
+  if (!webArgsValid(action.action, args)) {
+    return `${server} would refuse the settings sent for ${action.name}.`;
+  }
+  const row = await db
+    .prepare(
+      "SELECT w.project, w.pending, t.tunnel_id, t.account FROM web_addresses w LEFT JOIN tunnels t ON t.node_id = w.node_id WHERE w.hostname = ? AND w.node_id = ?",
+    )
+    .bind(action.name, action.nodeId)
+    .first<{
+      project: string;
+      pending: string | null;
+      tunnel_id: string | null;
+      account: string | null;
+    }>();
+  if (!row) return `${server} has no web address ${action.name}.`;
+  const busy = await webBusy(db, action.name);
+  if (busy) return busy;
+  if (action.action !== "open") return null;
+  if (!row.pending) return `Save ${action.name} again before opening it.`;
+  const pending = JSON.parse(row.pending) as Pending;
+  const sent = args as Record<string, string>;
+  if (
+    sent.project !== row.project ||
+    sent.service !== pending.service ||
+    sent.port !== String(pending.port) ||
+    sent.mode !== pending.mode ||
+    sent.tunnel !== row.tunnel_id ||
+    sent.account !== row.account ||
+    (sent.mode === "allow" && sent.team !== teamOf(env))
+  ) {
+    return `The signed command does not match the saved settings for ${action.name}.`;
+  }
+  const stamped = await db
+    .prepare(
+      "UPDATE web_addresses SET pending = ?1 WHERE hostname = ?2 AND node_id = ?3 AND pending = ?4",
+    )
+    .bind(
+      JSON.stringify({ ...pending, action: action.id }),
+      action.name,
+      action.nodeId,
+      row.pending,
+    )
+    .run();
+  return stamped.meta.changes
+    ? null
+    : `Wait for the last change to ${action.name} to finish.`;
 }
 
 export async function clearOldOutput(db: D1Database, now = Date.now()) {
@@ -185,7 +269,9 @@ export function registerActionRoutes(app: KrynodesApp): void {
     }
     const refusal = isStackKind(kind)
       ? await stackRefusal(db, body.data, kind, node.name)
-      : null;
+      : kind === "web"
+        ? await webRefusal(context.env, body.data, node.name)
+        : null;
     if (refusal) {
       return context.json({ code: "REFUSED", message: refusal }, 400);
     }

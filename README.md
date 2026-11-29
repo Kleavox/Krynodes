@@ -20,7 +20,7 @@ anchored by the fingerprint the owner checks and the fresh keys it makes.
 
 This is an overhaul that turns Krynodes into a private network between servers
 and laptops, with Docker stacks that move between servers. This tree holds the
-first three parts:
+first four parts:
 
 - **Fleet.** Enroll a server with one command; see it Online or Offline live.
 - **Passkeys.** Add a passkey, rename it, choose which machines trust it,
@@ -35,6 +35,9 @@ first three parts:
 - **Stacks.** Install Docker, then run Docker Compose stacks on any server:
   New Stack, Deploy, Edit Compose, Rollback, Start, Stop, Restart, Logs,
   Remove and Adopt, each signed by a trusted passkey.
+- **Web addresses.** Give one service of a stack a public address through a
+  Cloudflare Tunnel, open to the people the owner lists or to everyone, each
+  change signed by a trusted passkey.
 - **Checks.** Choose containers to watch; a lasting failure and a server that
   stays offline send one mail.
 - **Status page.** A public page with the checks the owner makes public.
@@ -42,7 +45,7 @@ first three parts:
   it ended.
 
 The dashboard's pages are plain for now; their visual design comes later.
-Moving stacks between servers and web addresses come in later parts. The 0.7
+Moving stacks between servers comes in a later part. The 0.7
 line's metrics, incidents, quarantine and hardening are not in this tree; they
 are not hidden, they are removed.
 
@@ -276,6 +279,145 @@ server writes the `.env` with mode `0600` and never sends it back; Edit Compose
 shows only the names of its variables. A compose file is at most 32 KB and an `.env` at most
 16 KB.
 
+## Web addresses
+
+**Web Address** in a stack's ⋯ menu gives one service of the stack a public
+address, `<name>-<server>.<zone>`, for example
+`web-server-1.example.test`. The name starts as the stack's name. The traffic
+goes through a Cloudflare Tunnel: the server runs the `krynodes-tunnel`
+container, which only connects out, so no port is opened on the server and no
+port of the stack is published for it. A server holds one tunnel, and every
+address on it shares that tunnel.
+
+**Every address goes through `krynodes-gate`; the tunnel reaches nothing
+else.** `krynodes-tunnel` joins only Krynodes' own Docker network
+`krynodes-edge` (bridge `krc-edge`, kept off the server and its private ranges
+by the same firewall guard as Contained stacks), and every tunnel rule points
+at the gate. The gate joins that network and the networks of the addressed
+services, takes connections only from `krynodes-edge`, checks that each
+request names its own host, and for **Only people I allow** checks the Access
+token too. The gate reaches each app by the IP address its container has on
+the network chosen when the address was opened, never by a name, and follows
+that address when the container is made again; while the container is gone
+or off that network, the gate answers 502. So whatever rules the tunnel is
+made to run, a request reaches a
+container only through the gate. A stack cannot join that network: a compose
+file that names it is refused with "A stack cannot join Krynodes' own network
+krynodes-edge." The tunnel also runs with cloudflared's remote logs and
+diagnostics turned off.
+
+**Set up once.** Create a Cloudflare API token under **My Profile → API
+Tokens**, for the one zone the addresses live in, with an expiry date, and
+these permissions:
+
+- Account · Cloudflare Tunnel · Edit
+- Account · Access: Apps and Policies · Edit
+- Zone · DNS · Edit
+- Zone · Zone · Read
+
+A token that belongs to the account works too; on some setups the dashboard
+then cannot read its expiry and shows "--". Put the token only where Wrangler
+asks for it, never in a file, a chat or the repository:
+
+```text
+pnpm exec wrangler secret put CF_API_TOKEN --config worker/wrangler.jsonc --env production
+```
+
+Set `CF_ZONE` to the zone's name, for example `example.test`, as a GitHub
+repository variable (**Settings → Secrets and variables → Actions →
+Variables**); the deploy passes it to the Worker, and it is never in
+`wrangler.jsonc`. Until both exist, the dialog says "Set the Cloudflare token
+first: set the secret CF_API_TOKEN and the variable CF_ZONE for this Worker."
+and lists the four permissions. The dialog also says when the token expires,
+"The Cloudflare token expires on <date>.", or "--" when that is not known, and
+the daily run mails `ALERT_EMAIL` once when the token has less than 30 days
+left.
+
+**The dialog.** The address picker (with **New Address**) appears once the
+stack has an address. **Service** is one of the stack's services and **Port**
+is the port inside its container; a scaled service uses its first container.
+**Name** shows the hostname it makes. **Open** makes a new address and **Save**
+changes one that exists; both ask for the passkey after a confirmation that
+names the host, the service, the port and the server. **Close Web Address**
+stops answering at that host and leaves the stack running.
+
+**Who Can Open.** There are two modes and nothing else.
+
+- **Only people I allow.** The address sits behind a Cloudflare Access login
+  of the same team as this dashboard, and only the listed emails get in. The
+  **Emails** field takes 1 to 16 addresses, one per line, and starts with the
+  signed-in email. The confirmation names the emails and the Access team the
+  passkey signs. A small gate on the server, started by the `kry` binary
+  inside its own `krynodes-gate` container, checks every request's Access
+  token again: its signature against the team's current keys, its audience,
+  its issuer, its expiry, and that its email is on the list. It answers 403
+  for anything else and 503 while it holds no keys, so a request it cannot
+  check never passes. Web sockets pass the gate the same way. A login lasts
+  one hour. The list lives
+  only on the server, never in the database, so **Save** of an address that
+  had a list replaces it with the one in the field, and the confirmation says
+  so. This mode is off, with "This dashboard has no Access login.", while the
+  Worker lacks either `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD`.
+- **Everyone.** Anyone with the address can open it. The confirmation says
+  "Anyone can open it."
+
+An address that asks for a login is never open without one: its Access
+application exists before the server is told, and a failed change keeps every
+login.
+
+**What Krynodes touches.** The tunnel is named `krynodes-<server id>`, each
+DNS record carries the comment `krynodes` and each Access application is named
+`krynodes <hostname>`. Only what carries its mark is ever changed or deleted. A
+name that already exists in DNS and was not made by Krynodes is refused with
+"<host> already exists in DNS; pick another name." and left alone, and the
+hosts of the dashboard and the agent origin are refused. Two changes to the
+same address cannot overlap: the second one reads "Wait for the last change to
+<host> to finish."
+
+**Order of teardown.** While a stack has an address, its ⋯ menu shows "Close
+the web address <host> first." in place of **Remove**, and the Worker refuses
+**Remove** and **Delete Permanently** with the same sentence, so a stack never
+disappears under a live address. Deleting a server from Fleet closes its
+addresses and deletes its tunnel first; while the Worker is not set up (the
+token and the zone), deleting a server that still has an address or a tunnel
+is refused with "Set the Cloudflare token to remove <server>'s web addresses
+first." Renaming a server that has addresses is refused with "Close
+<server>'s web addresses before renaming it.", because the name is part of
+every hostname. A change restarts `krynodes-tunnel` and `krynodes-gate`, so
+every address on that server pauses for a few seconds; when only an app's
+container address on its network changes, only `krynodes-gate` restarts. The
+Stacks page lists each stack's addresses under it: an open one is a link, an
+address still opening says Opening, and a failed one shows its message, or
+Failed. A
+server older than 0.7.96 answers "this server cannot run web/open".
+
+**Limits, stated plainly.** Whoever holds the token can break DNS and
+tunnels or point a name somewhere else, for example at a lookalike page. A
+token with Cloudflare Tunnel · Edit can take an address offline or route it
+elsewhere at Cloudflare's edge, but cannot reach a container except through
+the gate. The email list trusts the team's login methods: whoever controls the
+Cloudflare account, or a token with Access: Organizations, Identity Providers
+and Groups, can add a login method that claims a listed email. Cloudflare
+itself sees all the traffic, as with any tunnel. Logins last one hour. The
+dashboard's own Access application can be loosened in Cloudflare; the
+dashboard still runs nothing without a passkey. And code that can change the
+dashboard could ask for a passkey signature on a new email list the next time
+the owner signs anything, which is true of every passkey action; that is why
+the confirmation names the emails and the team.
+
+**A second connector.** Every hour the Worker checks each server's tunnel
+for two signs of someone else holding the token. When two checks in a row
+count more than one connector, it mails `ALERT_EMAIL` once, "A second
+connector on <server>'s tunnel", with how to revoke the token and close that
+server's addresses; a count back at one resets it. When the tunnel was
+switched to take its rules from Cloudflare instead of the server, which
+Krynodes never does, one check is enough: it mails once, "<server>'s tunnel
+takes its rules from Cloudflare", with the same steps, and does not mail
+about that tunnel again. The connector count sees only a second connector:
+while the server's own tunnel is down, a foreign connector alone is not
+noticed. Closing a server's last address deletes its tunnel and every
+connector on it, and the next **Open** makes a new tunnel.
+
 ## Checks
 
 **Add Check** in a stack's ⋯ menu watches one container under a name the owner
@@ -413,7 +555,9 @@ deletes it once the change lands.
 - **Configuration.** `env.production` in `worker/wrangler.jsonc` holds the
   public values. The GitHub environment `production` supplies the rest:
   secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `KRY_D1_ID`,
-  `ALERT_EMAIL`, and variables `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`.
+  `ALERT_EMAIL`, and variables `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`. Web
+  addresses also need the Worker secret `CF_API_TOKEN` and the Worker variable
+  `CF_ZONE` (see Web addresses).
 - **Bindings.** D1 `DB`, the `FLEET` Durable Object, static assets `ASSETS`,
   the `EMAIL` send binding. CI deploys the `stats` Worker after `kry`, on the
   same D1 database.

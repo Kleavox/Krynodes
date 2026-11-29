@@ -6,6 +6,7 @@ import { ActionDialog } from "@/features/actions/action-dialog";
 import { useRefreshStacks } from "@/lib/api";
 import { stackLine } from "@/lib/stacks";
 import { cn } from "@/lib/utils";
+import { useWeb, type WebAddress } from "@/lib/web";
 import type { FleetNode, StackNode } from "@/types";
 
 import { RemovedList } from "./removed-list";
@@ -60,6 +61,39 @@ function DockerLine({
   );
 }
 
+function AddressList({ addresses }: { addresses: WebAddress[] }) {
+  if (addresses.length === 0) return null;
+  return (
+    <ul aria-label="Web addresses" className="mt-1 space-y-0.5 text-xs">
+      {addresses.map((address) => (
+        <li
+          key={address.hostname}
+          className="flex flex-wrap gap-x-3 text-muted-foreground"
+        >
+          {address.state === "open" ? (
+            <a
+              href={`https://${address.hostname}`}
+              target="_blank"
+              rel="noreferrer"
+              className="font-mono text-primary-text underline"
+            >
+              {address.hostname}
+            </a>
+          ) : (
+            <span className="font-mono">{address.hostname}</span>
+          )}
+          {address.state === "opening" && <span>Opening</span>}
+          {(address.message || address.state === "failed") && (
+            <span className="text-destructive">
+              {address.message || "Failed"}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function StackSection({
   entry,
   node,
@@ -69,6 +103,7 @@ export function StackSection({
   node: FleetNode | undefined;
   servers: StackNode[];
 }) {
+  const addresses = useWeb().data?.addresses ?? [];
   return (
     <section
       aria-label={entry.name}
@@ -86,44 +121,52 @@ export function StackSection({
       <DockerLine entry={entry} node={node} />
       {entry.stacks.length > 0 && (
         <ul className="divide-y rounded-lg border bg-card">
-          {entry.stacks.map((stack) => (
-            <li
-              key={stack.project}
-              className="flex items-center gap-3 px-4 py-3"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="truncate font-medium">
-                    {stack.title ?? stack.project}
-                  </span>
-                  {stack.title && (
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {stack.project}
+          {entry.stacks.map((stack) => {
+            const own = addresses.filter(
+              (one) =>
+                one.nodeId === entry.nodeId && one.project === stack.project,
+            );
+            return (
+              <li
+                key={stack.project}
+                className="flex items-center gap-3 px-4 py-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="truncate font-medium">
+                      {stack.title ?? stack.project}
                     </span>
-                  )}
-                  {!stack.own ? (
-                    <Badge variant="outline">Not Managed</Badge>
-                  ) : (
-                    stack.access === "full" && (
-                      <Badge variant="outline">Full Access</Badge>
-                    )
-                  )}
+                    {stack.title && (
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {stack.project}
+                      </span>
+                    )}
+                    {!stack.own ? (
+                      <Badge variant="outline">Not Managed</Badge>
+                    ) : (
+                      stack.access === "full" && (
+                        <Badge variant="outline">Full Access</Badge>
+                      )
+                    )}
+                  </div>
+                  <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                    <span>{entry.online ? stackLine(stack) : "--"}</span>
+                    {stack.network.length > 0 && (
+                      <span>Private Network {stack.network.join(", ")}</span>
+                    )}
+                  </p>
+                  <AddressList addresses={own} />
                 </div>
-                <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-                  <span>{entry.online ? stackLine(stack) : "--"}</span>
-                  {stack.network.length > 0 && (
-                    <span>Private Network {stack.network.join(", ")}</span>
-                  )}
-                </p>
-              </div>
-              <StackMenu
-                entry={entry}
-                stack={stack}
-                node={node}
-                servers={servers}
-              />
-            </li>
-          ))}
+                <StackMenu
+                  entry={entry}
+                  stack={stack}
+                  node={node}
+                  servers={servers}
+                  addresses={own}
+                />
+              </li>
+            );
+          })}
         </ul>
       )}
       {entry.docker === "ready" && entry.stacks.length === 0 && (

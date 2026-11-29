@@ -38,7 +38,7 @@
     },
   ],
   "triggers": {
-    "crons": ["17 3 * * *"],
+    "crons": ["7 * * * *"],
   },
   "observability": {
     "enabled": true,

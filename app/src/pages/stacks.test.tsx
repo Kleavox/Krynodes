@@ -15,6 +15,7 @@ import {
 } from "@/features/stacks/stack-menu";
 import { queryKeys } from "@/lib/query-client";
 import { network, S1 } from "@/lib/rules-test-utils";
+import type { WebAddress, WebStatus } from "@/lib/web";
 import type { StackNode } from "@/types";
 
 import { StacksPage } from "./stacks";
@@ -66,9 +67,30 @@ const entry = (patch: Partial<StackNode> = {}): StackNode => ({
   ...patch,
 });
 
-const wrap = (children: ReactNode, nodes?: StackNode[]) => {
+const address = (patch: Partial<WebAddress> = {}): WebAddress => ({
+  hostname: "web-server-1.example.test",
+  nodeId: S1,
+  project: "web",
+  service: "app",
+  port: 8080,
+  mode: "allow",
+  state: "open",
+  message: null,
+  ...patch,
+});
+
+const status = (addresses: WebAddress[]): WebStatus => ({
+  setUp: true,
+  zone: "example.test",
+  allow: true,
+  expiresOn: null,
+  addresses,
+});
+
+const wrap = (children: ReactNode, nodes?: StackNode[], web?: WebStatus) => {
   const client = new QueryClient();
   if (nodes) client.setQueryData(queryKeys.stacks, { nodes });
+  if (web) client.setQueryData(queryKeys.web, web);
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <MemoryRouter>{children}</MemoryRouter>
@@ -96,6 +118,67 @@ describe("the stacks page", () => {
     ]) {
       expect(shown).toContain(line);
     }
+  });
+
+  it("lists an open web address under its stack as a link", () => {
+    const html = wrap(<StacksPage />, [entry()], status([address()]));
+    expect(html).toContain('href="https://web-server-1.example.test"');
+    expect(text(html)).toContain("web-server-1.example.test");
+  });
+
+  it("lists a failed web address with its message and no link", () => {
+    const html = wrap(
+      <StacksPage />,
+      [entry()],
+      status([
+        address({
+          state: "failed",
+          message:
+            "web-server-1.example.test is set on server-1, but Cloudflare refused: the token has expired. Save it again.",
+        }),
+      ]),
+    );
+    expect(html).not.toContain("https://web-server-1.example.test");
+    expect(text(html)).toContain("web-server-1.example.test");
+    expect(text(html)).toContain(
+      "but Cloudflare refused: the token has expired. Save it again.",
+    );
+  });
+
+  it("a failed address with no message still says Failed", () => {
+    const html = wrap(
+      <StacksPage />,
+      [entry()],
+      status([address({ state: "failed", message: null })]),
+    );
+    expect(html).not.toContain("https://web-server-1.example.test");
+    expect(text(html)).toContain("Failed");
+  });
+
+  it("an address that is still opening is not a link yet", () => {
+    const html = wrap(
+      <StacksPage />,
+      [entry()],
+      status([address({ state: "opening", service: null, port: null })]),
+    );
+    expect(html).not.toContain("https://web-server-1.example.test");
+    expect(text(html)).toContain("Opening");
+  });
+
+  it("shows an address only under its own stack on its own server", () => {
+    const html = wrap(
+      <StacksPage />,
+      [entry()],
+      status([
+        address({ hostname: "api-server-1.example.test", project: "api" }),
+        address({
+          hostname: "web-server-2.example.test",
+          nodeId: "22222222-2222-4222-8222-222222222222",
+        }),
+      ]),
+    );
+    expect(text(html)).not.toContain("api-server-1.example.test");
+    expect(text(html)).not.toContain("web-server-2.example.test");
   });
 
   it("offers Install Docker where Docker is missing", () => {
@@ -149,6 +232,7 @@ describe("the stacks page", () => {
       "Stop",
       "Restart",
       "Logs",
+      "Web Address",
       "Add Check",
       "Remove",
     ]);
@@ -160,6 +244,34 @@ describe("the stacks page", () => {
       name: "web",
       destructive: true,
     });
+  });
+
+  it("Web Address opens its dialog and is offered only for a stack Krynodes manages", () => {
+    const item = stackItems(entry(), stack()).find(
+      (one) => one.label === "Web Address",
+    );
+    expect(item).toEqual({ label: "Web Address", opens: "web" });
+    expect(labels(stackItems(entry(), stack({ own: false })))).not.toContain(
+      "Web Address",
+    );
+    expect(labels(removedItems(entry(), "old"))).not.toContain("Web Address");
+  });
+
+  it("Remove becomes the sentence that says what to close first while the stack has an address", () => {
+    const addresses = [
+      address(),
+      address({ hostname: "web2-server-1.example.test" }),
+    ];
+    const items = stackItems(entry(), stack(), addresses);
+    expect(labels(items)).toContain(
+      "Close the web address web-server-1.example.test first.",
+    );
+    expect(labels(items)).not.toContain("Remove");
+    const plain = items.find((one) => one.label.startsWith("Close the web"))!;
+    expect(plain).toEqual({
+      label: "Close the web address web-server-1.example.test first.",
+    });
+    expect(labels(stackItems(entry(), stack(), []))).toContain("Remove");
   });
 
   it("every destructive verb asks in an alert dialog first", () => {

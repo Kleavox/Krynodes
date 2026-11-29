@@ -467,6 +467,24 @@ func (e Env) managed(name string) error {
 	return nil
 }
 
+func (e Env) OwnStack(name string) bool {
+	return docker.ValidTarget("stack", name) && e.managed(name) == nil
+}
+
+func (e Env) ContainerOf(ctx context.Context, project, service string) (string, error) {
+	names, err := e.list(ctx, project, "--filter", "label=com.docker.compose.service="+service, "--filter", "status=running")
+	if err != nil {
+		return "", err
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		if docker.ContainerName.MatchString(name) {
+			return name, nil
+		}
+	}
+	return "", nil
+}
+
 func hostEnv(env []byte) error {
 	for line := range strings.SplitSeq(string(env), "\n") {
 		fields := strings.Fields(line)
@@ -477,6 +495,23 @@ func hostEnv(env []byte) error {
 			key, _, _ := strings.Cut(fields[0], "=")
 			return fmt.Errorf("the .env sets %s; a Contained stack leaves COMPOSE_ and DOCKER_ settings alone", key)
 		}
+	}
+	return nil
+}
+
+func (e Env) Contain(ctx context.Context) error {
+	if err := firewallBackend(ctx, e.Run); err != nil {
+		return err
+	}
+	if err := Guard(ctx, e.Run); err != nil {
+		return fmt.Errorf("the guard of Contained stacks: %w", err)
+	}
+	host := e.Platform
+	host.Prove = nil
+	if err := host.GuardInstalledDocker(ctx); errors.Is(err, platform.ErrNoDockerUnit) {
+		return errors.New("Contained stacks need Docker's boot guard, and this server's Docker has no docker.service.")
+	} else if err != nil {
+		return fmt.Errorf("Contained stacks need Docker's boot guard, and the guard drop-in is missing or overridden: %w", err)
 	}
 	return nil
 }
@@ -543,15 +578,8 @@ func (e Env) fit(ctx context.Context, name string) error {
 		return err
 	}
 	if meta.Access == "contained" {
-		if err := Guard(ctx, e.Run); err != nil {
-			return fmt.Errorf("the guard of Contained stacks: %w", err)
-		}
-		host := e.Platform
-		host.Prove = nil
-		if err := host.GuardInstalledDocker(ctx); errors.Is(err, platform.ErrNoDockerUnit) {
-			return errors.New("Contained stacks need Docker's boot guard, and this server's Docker has no docker.service.")
-		} else if err != nil {
-			return fmt.Errorf("Contained stacks need Docker's boot guard, and the guard drop-in is missing or overridden: %w", err)
+		if err := e.Contain(ctx); err != nil {
+			return err
 		}
 	}
 	encoded, err := json.Marshal(config)

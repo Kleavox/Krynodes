@@ -62,6 +62,7 @@ export function useRefreshStacks() {
   return () => {
     void client.invalidateQueries({ queryKey: queryKeys.stacks });
     void client.invalidateQueries({ queryKey: queryKeys.checks });
+    void client.invalidateQueries({ queryKey: queryKeys.web });
   };
 }
 
