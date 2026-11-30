@@ -12,9 +12,9 @@ import {
   connect,
   isSetUp,
   type Pending,
-  readSetting,
   reason,
   teamOf,
+  tokenExpiry,
   zoneOf,
 } from "../web/addresses";
 import type { Cloudflare } from "../web/cloudflare";
@@ -100,7 +100,7 @@ export function registerWebRoutes(app: KrynodesApp): void {
       setUp: isSetUp(env),
       zone: zoneOf(env),
       allow: teamOf(env) !== null,
-      expiresOn: await readSetting(env.DB, "cloudflare_token_expires"),
+      expiresOn: await tokenExpiry(env),
       addresses: results.map((row) => ({
         hostname: row.hostname,
         nodeId: row.node_id,

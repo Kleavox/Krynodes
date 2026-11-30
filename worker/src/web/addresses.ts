@@ -1,6 +1,7 @@
 import type { WebMode } from "@krynodes/protocol";
 
 import type { Env } from "../env";
+import { sha256 } from "../lib/crypto";
 import {
   mailReady,
   sendConnectorEmail,
@@ -203,7 +204,7 @@ const setting = (db: D1Database, key: string, value: string) =>
     .bind(key, value)
     .run();
 
-export const readSetting = async (db: D1Database, key: string) =>
+const readSetting = async (db: D1Database, key: string) =>
   (
     await db
       .prepare("SELECT value FROM settings WHERE key = ?")
@@ -223,6 +224,7 @@ export async function tokenNotice(env: Env, now = Date.now()): Promise<void> {
       )
     : undefined;
   const expires = await cf.expires(account);
+  await setting(db, "cloudflare_token_key", await sha256(env.CF_API_TOKEN));
   if (!expires) {
     await db
       .prepare("DELETE FROM settings WHERE key = 'cloudflare_token_expires'")
@@ -234,6 +236,21 @@ export async function tokenNotice(env: Env, now = Date.now()): Promise<void> {
   if ((await readSetting(db, "cloudflare_token_mailed")) === expires) return;
   await sendTokenEmail(env, expires);
   if (mailReady(env)) await setting(db, "cloudflare_token_mailed", expires);
+}
+
+export async function tokenExpiry(env: Env): Promise<string | null> {
+  const db = env.DB;
+  if (
+    isSetUp(env) &&
+    env.CF_API_TOKEN &&
+    (await readSetting(db, "cloudflare_token_key")) !==
+      (await sha256(env.CF_API_TOKEN))
+  ) {
+    await tokenNotice(env).catch((error: unknown) =>
+      console.error("[kry web] read the token's date", reason(error)),
+    );
+  }
+  return readSetting(db, "cloudflare_token_expires");
 }
 
 interface Watched {

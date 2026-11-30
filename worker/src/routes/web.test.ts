@@ -204,6 +204,40 @@ describe("GET /api/web", () => {
     });
   });
 
+  it("reads the token's date from Cloudflare once for each token", async () => {
+    const { send, db, fake } = await setup();
+    const verifies = () =>
+      fake.calls.filter((made) => made.path.endsWith("/tokens/verify")).length;
+    expect(await (await send("GET", "/api/web")).json()).toMatchObject({
+      expiresOn: "2027-10-05T00:00:00Z",
+    });
+    expect(verifies()).toBe(1);
+    fake.expiresOn = "2027-12-01T00:00:00Z";
+    await send("GET", "/api/web");
+    expect(verifies()).toBe(1);
+    await db
+      .prepare(
+        "UPDATE settings SET value = 'other' WHERE key = 'cloudflare_token_key'",
+      )
+      .run();
+    expect(await (await send("GET", "/api/web")).json()).toMatchObject({
+      expiresOn: "2027-12-01T00:00:00Z",
+    });
+    expect(verifies()).toBe(2);
+  });
+
+  it("still answers when Cloudflare cannot tell the date", async () => {
+    const { send, fake } = await setup();
+    fake.token = "another";
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const response = await send("GET", "/api/web");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      setUp: true,
+      expiresOn: null,
+    });
+  });
+
   it("is not set up without a token and has no allow without Access", async () => {
     const { call } = await setup({
       CF_API_TOKEN: undefined,
