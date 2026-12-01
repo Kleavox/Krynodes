@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { argsMatch, type Check, HASH, type Shape } from "./args";
+import { addressesLinked, MOVE_FIELDS } from "./move";
 import {
   CONTAINER_NAME,
   PROJECT_NAME,
@@ -24,6 +26,10 @@ export const STACK_ACTIONS = {
     "purge",
     "adopt",
     "logs",
+    "measure",
+    "move",
+    "receive",
+    "cancel",
   ],
   container: ["start", "stop", "restart", "logs"],
   unit: ["start", "stop", "restart"],
@@ -34,13 +40,6 @@ const SEALED_COMPOSE = /^[A-Za-z0-9_-]{1,58464}$/u;
 const SEALED_ENV = /^[A-Za-z0-9_-]{1,29337}$/u;
 const MAX_PORTS = 32;
 const MAX_LINES = 500;
-
-type Check = (value: string) => boolean;
-
-interface Shape {
-  need: Record<string, Check>;
-  may: Record<string, Check>;
-}
 
 const ports: Check = (text) => {
   if (text === "") return true;
@@ -86,6 +85,37 @@ const SEALED: Shape = { need: { to }, may: {} };
 
 const ADOPT: Shape = { need: { access, to }, may: {} };
 
+const MOVE: Shape = {
+  need: {
+    target: MOVE_FIELDS.node,
+    address: MOVE_FIELDS.address,
+    secret: MOVE_FIELDS.secret,
+    to,
+  },
+  may: {},
+};
+
+const RECEIVE: Shape = {
+  need: {
+    source: MOVE_FIELDS.node,
+    address: MOVE_FIELDS.address,
+    secret: MOVE_FIELDS.secret,
+    access,
+    compose: MOVE_FIELDS.hash,
+    images: MOVE_FIELDS.images,
+    network: ports,
+    to,
+  },
+  may: {
+    addresses: MOVE_FIELDS.addresses,
+    tunnel: MOVE_FIELDS.tunnel,
+    account: MOVE_FIELDS.account,
+    credentials: MOVE_FIELDS.credentials,
+    team: MOVE_FIELDS.team,
+  },
+  link: addressesLinked,
+};
+
 const NONE: Shape = { need: {}, may: {} };
 
 export type StackKind = keyof typeof STACK_ACTIONS;
@@ -95,32 +125,11 @@ function shapeOf(kind: StackKind, action: string): Shape {
     return SAVE;
   }
   if (kind === "stack" && action === "adopt") return ADOPT;
+  if (kind === "stack" && action === "move") return MOVE;
+  if (kind === "stack" && action === "receive") return RECEIVE;
   if (action === "logs") return kind === "stack" ? STACK_LOGS : CONTAINER_LOGS;
   return kind === "stack" || kind === "container" ? SEALED : NONE;
 }
-
-const isPlain = (value: unknown): value is Record<string, unknown> => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-};
-
-const rule = (shape: Shape, key: string): Check | undefined =>
-  Object.hasOwn(shape.need, key)
-    ? shape.need[key]
-    : Object.hasOwn(shape.may, key)
-      ? shape.may[key]
-      : undefined;
-
-export const argsMatch = (shape: Shape, args: unknown): boolean =>
-  isPlain(args) &&
-  Object.keys(shape.need).every((key) => Object.hasOwn(args, key)) &&
-  Object.entries(args).every(
-    ([key, value]) =>
-      typeof value === "string" && rule(shape, key)?.(value) === true,
-  );
 
 export function stackArgsValid(
   kind: StackKind,
@@ -182,7 +191,7 @@ export const removedEntrySchema = z.strictObject({
 
 export const inventorySchema = z.strictObject({
   type: z.literal("inventory"),
-  hash: z.string().regex(/^[0-9a-f]{64}$/u),
+  hash: z.string().regex(HASH),
   docker: z.enum(["missing", "stopped", "ready"]),
   compose: z.string().max(64).nullable(),
   stacks: z.array(stackEntrySchema).max(64),

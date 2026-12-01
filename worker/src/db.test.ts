@@ -50,6 +50,8 @@ describe("0001_init", () => {
       "checks",
       "devices",
       "enrollments",
+      "moves",
+      "moves_state_started",
       "network",
       "network_addresses",
       "network_blocked",
@@ -226,5 +228,30 @@ describe("0001_init", () => {
     await db.prepare("DELETE FROM nodes WHERE id = 'n1'").run();
     expect(await count(db, "tunnels", "n1")).toBe(0);
     expect(await count(db, "web_addresses", "n1")).toBe(0);
+  });
+
+  it("0005_moves checks states, flags and JSON, and goes with either node", async () => {
+    const db = freshDb();
+    await addNode(db, "n1", "server-1");
+    await addNode(db, "n2", "server-2");
+    const move = (id: string, state: string, prepared = "{}", ok = 1) =>
+      db
+        .prepare(
+          "INSERT INTO moves (id, project, source_id, target_id, prepared, state, target_ok, created_at) VALUES (?1, 'blog', 'n1', 'n2', ?2, ?3, ?4, '2026-11-22T00:00:00.000Z')",
+        )
+        .bind(id, prepared, state, ok)
+        .run();
+    await move("m1", "running");
+    for (const bad of [
+      () => move("m2", "lost"),
+      () => move("m3", "done", "not json"),
+      () => move("m4", "done", "{}", 2),
+    ]) {
+      await expect(bad()).rejects.toThrow(/CHECK/u);
+    }
+    await db.prepare("DELETE FROM nodes WHERE id = 'n2'").run();
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM moves").first("n")).toBe(
+      0,
+    );
   });
 });

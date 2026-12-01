@@ -28,6 +28,13 @@ export const isSetUp = (env: Env): boolean =>
 export const reason = (error: unknown): string =>
   (error instanceof Error ? error.message : String(error)).replace(/\.+$/u, "");
 
+export class Refused extends Error {}
+
+export const viaCloudflare = <T>(work: Promise<T>): Promise<T> =>
+  work.catch((error: unknown) => {
+    throw new Refused(reason(error));
+  });
+
 export async function connect(env: Env) {
   const zone = zoneOf(env);
   if (!env.CF_API_TOKEN || !zone) {
@@ -153,7 +160,42 @@ export async function settle(
   }
 }
 
-async function dropTunnel(env: Env, nodeId: string): Promise<void> {
+export async function tunnelFor(
+  db: D1Database,
+  cf: Cloudflare,
+  nodeId: string,
+  account: string,
+) {
+  const read = () =>
+    db
+      .prepare("SELECT tunnel_id, account FROM tunnels WHERE node_id = ?")
+      .bind(nodeId)
+      .first<{ tunnel_id: string; account: string }>();
+  const stored = await read();
+  if (stored) {
+    if (await viaCloudflare(cf.ours(stored.account, stored.tunnel_id))) {
+      return stored;
+    }
+    await db
+      .prepare("DELETE FROM tunnels WHERE node_id = ? AND tunnel_id = ?")
+      .bind(nodeId, stored.tunnel_id)
+      .run();
+  }
+  const made = await viaCloudflare(cf.tunnel(account, `krynodes-${nodeId}`));
+  await db
+    .prepare(
+      "INSERT INTO tunnels (node_id, tunnel_id, account, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (node_id) DO NOTHING",
+    )
+    .bind(nodeId, made, account, new Date().toISOString())
+    .run();
+  const kept = (await read())!;
+  if (kept.tunnel_id !== made) {
+    await viaCloudflare(cf.deleteTunnel(account, made));
+  }
+  return kept;
+}
+
+export async function dropTunnel(env: Env, nodeId: string): Promise<void> {
   const db = env.DB;
   const tunnel = await db
     .prepare("SELECT tunnel_id, account FROM tunnels WHERE node_id = ?")

@@ -306,7 +306,6 @@ func runDaemon(args []string) error {
 		SaveTrust: func(next trust.Trust) error { return trust.Save(stateDir, next) },
 		Send:      client.Send,
 		Now:       time.Now,
-		Resume:    daemon.Resume(version, updateFailure),
 	}
 	sealKey := seal.Public(key)
 	network := &mesh.Mesh{State: stateDir, Executable: executable, Run: runCommand, Now: time.Now, Trust: d.Trust, SealKey: func() string { return sealKey }, Send: client.Send,
@@ -333,12 +332,15 @@ func runDaemon(args []string) error {
 	apps := stacks.Env{Run: runCommand, State: stateDir, Server: currentFacts().Hostname, Name: network.OwnName, Own: network.Own, Checks: checks, Now: time.Now,
 		Unseal:   func(sealed string) ([]byte, error) { return seal.Open(key, sealed) },
 		Sealing:  key,
-		Platform: platform.Env{Run: platform.Runner(runCommand), Executable: executable, Prove: proveGuard(runCommand)}}
-	maps.Copy(d.Handlers, stacks.Handlers(apps))
+		Platform: platform.Env{Run: platform.Runner(runCommand), Executable: executable, Prove: proveGuard(runCommand)},
+		Admit:    network.Admit, Peer: network.Member}
 	addresses := web.Env{Run: runCommand, State: stateDir, Executable: executable, Now: time.Now, Wait: 30 * time.Second, Name: network.OwnName,
 		Unseal: func(sealed string) ([]byte, error) { return seal.Open(key, sealed) },
 		Stacks: web.Own{Stack: apps.OwnStack, Container: apps.ContainerOf}, Guard: apps.Contain}
+	apps.Web = stacks.Routes{Put: addresses.Put, Drop: addresses.Drop, Emails: addresses.Emails, Hosts: addresses.Hosts}
+	maps.Copy(d.Handlers, stacks.Handlers(apps))
 	maps.Copy(d.Handlers, web.Handlers(addresses))
+	d.Resume = resume(apps.Resume, daemon.Resume(version, updateFailure))
 	client.Hello = func() any { return hello(currentFacts(), sealKey, d.Trust(), network.Hello(ctx)) }
 	client.Connected = func() {
 		d.Resend()
@@ -359,6 +361,15 @@ func runDaemon(args []string) error {
 	client.Run(ctx)
 	log.Printf("krynodes stopped")
 	return nil
+}
+
+func resume(moves, others func(context.Context, trust.Command) (string, error)) func(context.Context, trust.Command) (string, error) {
+	return func(ctx context.Context, cmd trust.Command) (string, error) {
+		if cmd.Kind == "stack" && (cmd.Action == "move" || cmd.Action == "receive") {
+			return moves(ctx, cmd)
+		}
+		return others(ctx, cmd)
+	}
 }
 
 const (

@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Kleavox/krynodes/agent/internal/argcheck"
 	"github.com/Kleavox/krynodes/agent/internal/daemon"
 	"github.com/Kleavox/krynodes/agent/internal/docker"
 	"github.com/Kleavox/krynodes/agent/internal/safefile"
@@ -122,7 +123,7 @@ func Remove(ctx context.Context, run docker.Runner, state string) []string {
 func (e Env) guarded(handle func(context.Context, trust.Command) (string, error)) daemon.Handler {
 	return func(ctx context.Context, cmd trust.Command, _ func(string)) (string, error) {
 		switch {
-		case !hostValid(cmd.Name):
+		case !argcheck.Host(cmd.Name):
 			return "", fmt.Errorf("%s is not a web address this server can serve.", cmd.Name)
 		case !ArgsValid(cmd.Action, cmd.Args):
 			return "", fmt.Errorf("web %s came with arguments this server does not take.", cmd.Action)
@@ -233,55 +234,113 @@ func (e Env) forget() error {
 	return os.RemoveAll(e.web())
 }
 
+type Wanted = stacks.Route
+
 func (e Env) open(ctx context.Context, cmd trust.Command) (string, error) {
 	host, args := cmd.Name, cmd.Args
-	project, service := args["project"], args["service"]
-	if e.Stacks.Stack == nil || !e.Stacks.Stack(project) {
-		return "", fmt.Errorf("%s is not a stack Krynodes runs here.", project)
-	}
-	name, err := e.Stacks.Container(ctx, project, service)
-	if err != nil {
-		return "", err
-	}
-	found, err := e.inspect(ctx, name)
-	if name == "" || err != nil || !found.running {
-		return "", fmt.Errorf("%s of %s is not running.", service, project)
-	}
-	bridges := slices.Sorted(maps.Keys(found.bridges()))
-	if len(bridges) == 0 {
-		return "", fmt.Errorf("%s is on the server's own network; give it a bridge network for a web address.", service)
-	}
-	network := bridges[0]
-	if found.ips[network] == "" {
-		return "", fmt.Errorf("%s has no address on %s yet; try again when it runs.", service, network)
-	}
 	plain, err := e.Unseal(args["credentials"])
 	if err != nil {
 		return "", errNoOpen
 	}
-	credentials, err := checked(plain, args["tunnel"], args["account"])
-	if err != nil {
-		return "", err
-	}
-	old, err := load(e.web(stateFile))
-	if err != nil {
-		return "", fmt.Errorf("the web addresses on %s cannot be read.", e.server())
-	}
 	port, _ := strconv.Atoi(args["port"])
-	entry := address{Project: project, Service: service, Container: name, Network: network, IP: found.ips[network], Port: port, Mode: args["mode"]}
-	if entry.Mode == "allow" {
-		entry.Team, entry.Aud, entry.Emails = args["team"], args["aud"], strings.Split(args["emails"], ",")
-	}
-	kept := old.Addresses
-	if old.Tunnel != "" && old.Tunnel != args["tunnel"] {
-		kept = map[string]address{}
-	}
-	next := state{Tunnel: args["tunnel"], Account: args["account"], Addresses: maps.Clone(kept)}
-	next.Addresses[host] = entry
-	if err := e.change(ctx, old, next, credentials, false); err != nil {
+	entry := Wanted{Project: args["project"], Service: args["service"], Port: port, Mode: args["mode"], Team: args["team"], Aud: args["aud"], Emails: strings.Split(args["emails"], ",")}
+	if err := e.put(ctx, args["tunnel"], args["account"], plain, map[string]Wanted{host: entry}); err != nil {
 		return "", err
 	}
 	return host + " is open.", nil
+}
+
+func (e Env) Put(ctx context.Context, tunnel, account string, credentials []byte, entries map[string]Wanted) error {
+	mu.Lock()
+	defer mu.Unlock()
+	e.settle(ctx)
+	return e.put(ctx, tunnel, account, credentials, entries)
+}
+
+func (e Env) put(ctx context.Context, tunnel, account string, plain []byte, entries map[string]Wanted) error {
+	resolved := map[string]address{}
+	for _, host := range slices.Sorted(maps.Keys(entries)) {
+		entry, err := e.resolve(ctx, entries[host])
+		if err != nil {
+			return err
+		}
+		resolved[host] = entry
+	}
+	credentials, err := checked(plain, tunnel, account)
+	if err != nil {
+		return err
+	}
+	old, err := load(e.web(stateFile))
+	if err != nil {
+		return fmt.Errorf("the web addresses on %s cannot be read.", e.server())
+	}
+	kept := old.Addresses
+	if old.Tunnel != "" && old.Tunnel != tunnel {
+		kept = map[string]address{}
+	}
+	next := state{Tunnel: tunnel, Account: account, Addresses: maps.Clone(kept)}
+	maps.Copy(next.Addresses, resolved)
+	return e.change(ctx, old, next, credentials, false)
+}
+
+func (e Env) resolve(ctx context.Context, wanted Wanted) (address, error) {
+	project, service := wanted.Project, wanted.Service
+	if e.Stacks.Stack == nil || !e.Stacks.Stack(project) {
+		return address{}, fmt.Errorf("%s is not a stack Krynodes runs here.", project)
+	}
+	name, err := e.Stacks.Container(ctx, project, service)
+	if err != nil {
+		return address{}, err
+	}
+	found, err := e.inspect(ctx, name)
+	if name == "" || err != nil || !found.running {
+		return address{}, fmt.Errorf("%s of %s is not running.", service, project)
+	}
+	bridges := slices.Sorted(maps.Keys(found.bridges()))
+	if len(bridges) == 0 {
+		return address{}, fmt.Errorf("%s is on the server's own network; give it a bridge network for a web address.", service)
+	}
+	network := bridges[0]
+	if found.ips[network] == "" {
+		return address{}, fmt.Errorf("%s has no address on %s yet; try again when it runs.", service, network)
+	}
+	entry := address{Project: project, Service: service, Container: name, Network: network, IP: found.ips[network], Port: wanted.Port, Mode: wanted.Mode}
+	if entry.Mode == "allow" {
+		entry.Team, entry.Aud, entry.Emails = wanted.Team, wanted.Aud, wanted.Emails
+	}
+	return entry, nil
+}
+
+func (e Env) Emails(project string) map[string][]string {
+	mu.Lock()
+	defer mu.Unlock()
+	s, err := load(e.web(stateFile))
+	if err != nil {
+		e.logged("read the web addresses", nil, err)
+	}
+	found := map[string][]string{}
+	for host, entry := range s.Addresses {
+		if entry.Project == project && len(entry.Emails) > 0 {
+			found[host] = slices.Clone(entry.Emails)
+		}
+	}
+	return found
+}
+
+func (e Env) Hosts(project string) []string {
+	mu.Lock()
+	defer mu.Unlock()
+	s, err := load(e.web(stateFile))
+	if err != nil {
+		e.logged("read the web addresses", nil, err)
+	}
+	var found []string
+	for _, host := range slices.Sorted(maps.Keys(s.Addresses)) {
+		if s.Addresses[host].Project == project {
+			found = append(found, host)
+		}
+	}
+	return found
 }
 
 func checked(plain []byte, tunnel, account string) ([]byte, error) {
@@ -311,30 +370,55 @@ func (e Env) close(ctx context.Context, cmd trust.Command) (string, error) {
 	if _, found := old.Addresses[host]; !found {
 		return host + " was already closed.", nil
 	}
+	if err := e.shut(ctx, []string{host}); err != nil {
+		return "", err
+	}
+	return host + " is closed.", nil
+}
+
+func (e Env) Drop(ctx context.Context, hosts []string) error {
+	mu.Lock()
+	defer mu.Unlock()
+	e.settle(ctx)
+	return e.shut(ctx, hosts)
+}
+
+func (e Env) shut(ctx context.Context, hosts []string) error {
+	old, err := load(e.web(stateFile))
+	if err != nil {
+		return fmt.Errorf("the web addresses on %s cannot be read.", e.server())
+	}
 	next := state{Tunnel: old.Tunnel, Account: old.Account, Addresses: maps.Clone(old.Addresses)}
-	delete(next.Addresses, host)
+	var gone []string
+	for _, host := range hosts {
+		if _, found := next.Addresses[host]; found {
+			delete(next.Addresses, host)
+			gone = append(gone, host)
+		}
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	named := strings.Join(gone, ", ")
 	if len(next.Addresses) == 0 {
 		if err := os.Remove(e.web(stateFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			e.logged("remove the web addresses", nil, err)
-			return "", fmt.Errorf("the web addresses on %s cannot be changed, so %s stays open.", e.server(), host)
+			return fmt.Errorf("the web addresses on %s cannot be changed, so %s stays open.", e.server(), named)
 		}
 		e.teardown(ctx)
 		if left, err := e.left(ctx); err != nil || len(left) > 0 {
-			return "", fmt.Errorf("Docker did not remove cloudflared yet, so %s may still answer; Krynodes keeps trying.", host)
+			return fmt.Errorf("Docker did not remove cloudflared yet, so %s may still answer; Krynodes keeps trying.", named)
 		}
 		if err := e.forget(); err != nil {
 			e.logged("remove the web state", nil, err)
 		}
-		return host + " is closed.", nil
+		return nil
 	}
 	credentials, err := safefile.Read(e.web(liveDir, "credentials.json"), maxState)
 	if err != nil {
-		return "", errors.New("the tunnel credentials on this server cannot be read" + asWere)
+		return errors.New("the tunnel credentials on this server cannot be read" + asWere)
 	}
-	if err := e.change(ctx, old, next, credentials, true); err != nil {
-		return "", err
-	}
-	return host + " is closed.", nil
+	return e.change(ctx, old, next, credentials, true)
 }
 
 func (e Env) change(ctx context.Context, old, next state, credentials []byte, closing bool) error {

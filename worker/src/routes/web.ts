@@ -12,13 +12,14 @@ import {
   connect,
   isSetUp,
   type Pending,
-  reason,
+  Refused,
   teamOf,
   tokenExpiry,
+  tunnelFor,
+  viaCloudflare,
   zoneOf,
 } from "../web/addresses";
-import type { Cloudflare } from "../web/cloudflare";
-import { webBusy } from "./actions";
+import { moveLock, webBusy } from "./actions";
 import { agentOrigin, invalidRequest, readJson } from "./shared";
 
 const prepareSchema = z
@@ -30,15 +31,9 @@ const prepareSchema = z
     mode: z.enum(WEB_MODES),
     name: z.string().min(1).max(63),
     emails: z.string().min(1).max(4096).optional(),
+    hostname: z.string().min(1).max(253).optional(),
   })
   .refine((body) => (body.mode === "allow") === (body.emails !== undefined));
-
-class Refused extends Error {}
-
-const viaCloudflare = <T>(work: Promise<T>): Promise<T> =>
-  work.catch((error: unknown) => {
-    throw new Refused(reason(error));
-  });
 
 interface Address {
   hostname: string;
@@ -53,41 +48,6 @@ interface Address {
 
 interface Listed {
   stacks: { project: string; own: boolean; services: { service: string }[] }[];
-}
-
-async function tunnelFor(
-  db: D1Database,
-  cf: Cloudflare,
-  nodeId: string,
-  account: string,
-) {
-  const read = () =>
-    db
-      .prepare("SELECT tunnel_id, account FROM tunnels WHERE node_id = ?")
-      .bind(nodeId)
-      .first<{ tunnel_id: string; account: string }>();
-  const stored = await read();
-  if (stored) {
-    if (await viaCloudflare(cf.ours(stored.account, stored.tunnel_id))) {
-      return stored;
-    }
-    await db
-      .prepare("DELETE FROM tunnels WHERE node_id = ? AND tunnel_id = ?")
-      .bind(nodeId, stored.tunnel_id)
-      .run();
-  }
-  const made = await viaCloudflare(cf.tunnel(account, `krynodes-${nodeId}`));
-  await db
-    .prepare(
-      "INSERT INTO tunnels (node_id, tunnel_id, account, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (node_id) DO NOTHING",
-    )
-    .bind(nodeId, made, account, new Date().toISOString())
-    .run();
-  const kept = (await read())!;
-  if (kept.tunnel_id !== made) {
-    await viaCloudflare(cf.deleteTunnel(account, made));
-  }
-  return kept;
 }
 
 export function registerWebRoutes(app: KrynodesApp): void {
@@ -118,6 +78,7 @@ export function registerWebRoutes(app: KrynodesApp): void {
     const body = prepareSchema.safeParse(await readJson(context));
     if (!body.success) return invalidRequest(context);
     const { nodeId, project, service, port, mode, name, emails } = body.data;
+    const kept = body.data.hostname;
     const env = context.env;
     const db = env.DB;
     const refuse = (
@@ -179,7 +140,22 @@ export function registerWebRoutes(app: KrynodesApp): void {
       );
     }
 
-    const hostname = webHostname(name, node.name, zoneOf(env)!);
+    const named = kept
+      ? await db
+          .prepare(
+            "SELECT hostname FROM web_addresses WHERE hostname = ? AND node_id = ?",
+          )
+          .bind(kept, nodeId)
+          .first<string>("hostname")
+      : null;
+    if (kept && !named) {
+      return refuse(
+        400,
+        "REFUSED",
+        `${kept} is not a web address on ${node.name}.`,
+      );
+    }
+    const hostname = named ?? webHostname(name, node.name, zoneOf(env)!);
     const own = [env.PUBLIC_ORIGIN, agentOrigin(env)].map(
       (origin) => new URL(origin).hostname,
     );
@@ -190,6 +166,21 @@ export function registerWebRoutes(app: KrynodesApp): void {
         `${name} cannot be a web address on ${node.name}; pick another name.`,
       );
     }
+
+    const moving =
+      (await moveLock(db, {
+        nodeId,
+        kind: "web",
+        name: hostname,
+        action: "open",
+      })) ??
+      (await moveLock(db, {
+        nodeId,
+        kind: "stack",
+        name: project,
+        action: "edit",
+      }));
+    if (moving) return refuse(409, "MOVING", moving);
 
     const holder = await db
       .prepare(

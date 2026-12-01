@@ -43,6 +43,15 @@ export {
   type NetworkTest,
   type StackNetwork,
 } from "./network";
+export {
+  imagesHash,
+  MOVE_ANSWER,
+  MOVE_PORT,
+  parseMoveAddresses,
+  type MoveAddress,
+  type MoveAnswer,
+  type MoveImage,
+} from "./move";
 export { cipherKey, joinBytes, seal } from "./seal";
 export {
   checkSchema,

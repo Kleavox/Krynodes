@@ -15,6 +15,7 @@ import { registerCheckRoutes } from "./routes/checks";
 import { registerDeviceRoutes } from "./routes/devices";
 import { registerEnrollmentRoutes } from "./routes/enrollments";
 import { registerLaptopRoutes } from "./routes/laptops";
+import { registerMoveRoutes } from "./routes/moves";
 import { registerNetworkRoutes } from "./routes/network";
 import { registerNodeRoutes } from "./routes/nodes";
 import { registerReleaseRoutes } from "./routes/release";
@@ -101,6 +102,7 @@ registerLaptopRoutes(app);
 registerStackRoutes(app);
 registerCheckRoutes(app);
 registerWebRoutes(app);
+registerMoveRoutes(app);
 
 app.get("/api/live", async (context) => {
   if (context.req.header("upgrade")?.toLowerCase() !== "websocket") {

@@ -69,6 +69,7 @@ export interface Form {
   port: string;
   mode: WebMode;
   emails: string;
+  hostname?: string;
 }
 
 export interface Context {
@@ -85,19 +86,25 @@ export function formFor(
   address: WebAddress | undefined,
   context: Context,
 ): Form {
+  const name = address
+    ? nameOf(address.hostname, context.server, context.zone)
+    : context.project;
+  const kept = address !== undefined && name === address.hostname;
   return {
-    name: address
-      ? nameOf(address.hostname, context.server, context.zone)
-      : context.project,
+    name: kept ? name.split(".")[0]! : name,
     service: address?.service ?? context.services[0] ?? "",
     port: address?.port ? String(address.port) : "",
     mode: address?.mode ?? (context.allow ? "allow" : "everyone"),
     emails: context.email,
+    ...(kept ? { hostname: address.hostname } : {}),
   };
 }
 
+const hostOf = (form: Form, context: Context) =>
+  form.hostname ?? webHostname(form.name, context.server, context.zone);
+
 export function problem(form: Form, context: Context): string | null {
-  if (!webHostname(form.name, context.server, context.zone)) {
+  if (!hostOf(form, context)) {
     return "Use letters, digits and - in a name.";
   }
   if (!context.services.includes(form.service)) return "Choose a service.";
@@ -135,8 +142,9 @@ export function prepareAsk(
     mode: form.mode,
     name: form.name,
     ...(emails ? { emails } : {}),
+    ...(existing ? { hostname: existing.hostname } : {}),
   }).then(({ hostname, args }) => {
-    if (hostname !== webHostname(form.name, context.server, context.zone)) {
+    if (hostname !== hostOf(form, context)) {
       throw new Error(MISMATCH);
     }
     const who =
@@ -263,6 +271,7 @@ export function WebFields({
           autoComplete="off"
           spellCheck={false}
           maxLength={63}
+          readOnly={form.hostname !== undefined}
           value={form.name}
           onChange={(event) => onChange({ name: event.target.value })}
         />
@@ -364,7 +373,7 @@ function Editor({
   const [finished, setFinished] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const host = webHostname(form.name, entry.name, zone);
+  const host = hostOf(form, context);
   const existing = mine.find((one) => one.hostname === host);
   const blocked = problem(form, context);
 

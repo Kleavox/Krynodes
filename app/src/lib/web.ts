@@ -36,6 +36,7 @@ export interface AddressRequest {
   mode: WebMode;
   name: string;
   emails?: string;
+  hostname?: string;
 }
 
 export interface Prepared {

@@ -20,7 +20,7 @@ export const NETWORK = {
 const OCTET = "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)";
 const HOST = "(25[0-4]|2[0-4]\\d|1\\d\\d|[1-9]\\d?)";
 const RANGE = new RegExp(`^10\\.88\\.${OCTET}\\.0/24$`, "u");
-const POOL_HOST = new RegExp(`^10\\.88\\.${OCTET}\\.${HOST}$`, "u");
+export const POOL_HOST = new RegExp(`^10\\.88\\.${OCTET}\\.${HOST}$`, "u");
 const SUBNET = new RegExp(
   `^${OCTET}\\.${OCTET}\\.${OCTET}\\.${OCTET}(?:/(\\d{1,2}))?$`,
   "u",

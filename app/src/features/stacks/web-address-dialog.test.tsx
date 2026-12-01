@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { runAction } from "@/features/actions/run-action";
 import { fromB64url } from "@/lib/passkeys";
 import { queryKeys } from "@/lib/query-client";
-import { S1 } from "@/lib/rules-test-utils";
+import { S1, S2 } from "@/lib/rules-test-utils";
 import { endSession } from "@/lib/sign";
 import type { WebAddress, WebStatus } from "@/lib/web";
 import type { FleetNode, StackNode } from "@/types";
@@ -489,6 +489,61 @@ describe("Open and Save", () => {
       "web-server-1.example.test opens app port 8080 of web through server-1's tunnel. Anyone can open it.",
     );
     expect(ask.args).not.toHaveProperty("emails");
+  });
+
+  it("keeps the hostname of an address that moved here, and its name cannot change", async () => {
+    const moved = address({
+      hostname: "hello-server-1.example.test",
+      nodeId: S2,
+      project: "hello",
+    });
+    const ctx = context({ nodeId: S2, server: "server-2", project: "hello" });
+    const form = formFor(moved, ctx);
+    expect(form).toMatchObject({
+      name: "hello-server-1",
+      hostname: "hello-server-1.example.test",
+    });
+    expect(problem({ ...form, emails: "owner@example.test" }, ctx)).toBeNull();
+    const html = fields(form, {
+      context: ctx,
+      addresses: [moved],
+      host: "hello-server-1.example.test",
+    });
+    expect(html.match(/<input[^>]*id="web-name"[^>]*>/u)?.[0]).toContain(
+      'readOnly=""',
+    );
+    expect(text(html)).toContain("hello-server-1.example.test");
+    const { sent } = answers((body) => ({
+      ...echo(body),
+      hostname: "hello-server-1.example.test",
+    }));
+    const ask = await prepareAsk(form, ctx, moved);
+    expect(sent[0]!.body).toMatchObject({
+      hostname: "hello-server-1.example.test",
+      name: "hello-server-1",
+    });
+    expect(ask.name).toBe("hello-server-1.example.test");
+    expect(
+      fields(formFor(address(), context()), { addresses: [address()] }).match(
+        /<input[^>]*id="web-name"[^>]*>/u,
+      )?.[0],
+    ).not.toContain("readOnly");
+  });
+
+  it("sends the hostname of an address it saves", async () => {
+    const { sent } = answers(echo);
+    await prepareAsk(
+      {
+        name: "web",
+        service: "app",
+        port: "8080",
+        mode: "everyone",
+        emails: "",
+      },
+      context(),
+      address({ mode: "everyone" }),
+    );
+    expect(sent[0]!.body.hostname).toBe("web-server-1.example.test");
   });
 
   it("shows the Worker's refusal as it was sent", async () => {

@@ -209,3 +209,21 @@ export interface CheckView {
   since: string | null;
   createdAt: string;
 }
+
+export interface PreparedMove {
+  id: string;
+  receive: Record<string, string>;
+  move: Record<string, string>;
+}
+
+export interface MoveView {
+  id: string;
+  project: string;
+  source: string;
+  target: string;
+  state: "prepared" | "running" | "done" | "failed";
+  message: string | null;
+  note: string | null;
+  receiveId: string | null;
+  moveId: string | null;
+}

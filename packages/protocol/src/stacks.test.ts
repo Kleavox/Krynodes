@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import sealed from "./fixtures/sealed-output.json";
+import moves from "./fixtures/move-args.json";
 import fixture from "./fixtures/stack-args.json";
 import { STACK_ACTIONS, stackArgsValid, type StackKind } from "./stacks";
 
@@ -21,6 +22,10 @@ describe("the actions on stacks, containers, units and Docker", () => {
         "purge",
         "adopt",
         "logs",
+        "measure",
+        "move",
+        "receive",
+        "cancel",
       ],
       container: ["start", "stop", "restart", "logs"],
       unit: ["start", "stop", "restart"],
@@ -109,7 +114,7 @@ describe("the arguments of a stack action", () => {
       for (const action of STACK_ACTIONS[kind]) {
         const own =
           (kind === "stack" &&
-            (action === "create" || action === "edit" || action === "adopt")) ||
+            ["create", "edit", "adopt", "move", "receive"].includes(action)) ||
           action === "logs";
         const sealed = kind === "stack" || kind === "container";
         const label = `${kind}/${action}`;
@@ -127,7 +132,7 @@ describe("the arguments of a stack action", () => {
 
   it("needs a key on every stack and container verb, and takes none on a unit or Docker", () => {
     const covered = new Set<string>();
-    for (const { kind, action, args } of fixture.valid) {
+    for (const { kind, action, args } of [...fixture.valid, ...moves.valid]) {
       const given = args as Record<string, string>;
       if (kind === "stack" || kind === "container") {
         expect(given.to, `${kind}/${action}`).toBeTypeOf("string");

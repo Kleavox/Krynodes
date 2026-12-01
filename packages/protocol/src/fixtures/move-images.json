@@ -1,0 +1,31 @@
+[
+  {
+    "images": [
+      {
+        "service": "db.1",
+        "reference": "localhost:5000/db:1",
+        "digest": "localhost:5000/db@sha256:4444444444444444444444444444444444444444444444444444444444444444"
+      },
+      {
+        "service": "app",
+        "reference": "nginx:1.27",
+        "digest": "nginx@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      },
+      {
+        "service": "db-2",
+        "reference": "postgres@sha256:3333333333333333333333333333333333333333333333333333333333333333",
+        "digest": "postgres@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+      },
+      {
+        "service": "Web",
+        "reference": "registry.example.test/team/web:2.1",
+        "digest": "registry.example.test/team/web@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ],
+    "hash": "c46e20a35e3123095d33a470d8366b7b5bada220196798a8ed57662f64c54bbc"
+  },
+  {
+    "images": [],
+    "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

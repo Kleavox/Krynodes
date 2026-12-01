@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -35,8 +36,9 @@ type Mesh struct {
 	Unseal      func(string) ([]byte, error)
 	Left        func()
 
-	mu   sync.Mutex
-	left bool
+	mu     sync.Mutex
+	left   bool
+	admits map[int]netip.Addr
 }
 
 func (m *Mesh) keysDir() string {

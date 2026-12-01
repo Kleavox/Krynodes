@@ -2,18 +2,20 @@ import type { ContainerEntry, StackEntry, UnitEntry } from "@krynodes/protocol";
 import { useState } from "react";
 
 import { RowMenu } from "@/components/row-menu";
+import { Button } from "@/components/ui/button";
 import { ActionDialog, type Ask } from "@/features/actions/action-dialog";
 import { AddCheckDialog } from "@/features/checks/check-dialog";
 import { useRefreshStacks } from "@/lib/api";
 import type { Access } from "@/lib/stacks";
 import type { WebAddress } from "@/lib/web";
-import type { FleetNode, StackNode } from "@/types";
+import type { FleetNode, MoveView, StackNode } from "@/types";
 
 import { LogsDialog } from "./logs-dialog";
+import { MoveDialog } from "./move-dialog";
 import { AccessChoice, NewStackDialog } from "./new-stack-dialog";
 import { WebAddressDialog } from "./web-address-dialog";
 
-type Opens = "edit" | "logs" | "check" | "adopt" | "web";
+type Opens = "edit" | "logs" | "check" | "adopt" | "web" | "move";
 
 export interface MenuItem {
   label: string;
@@ -98,6 +100,7 @@ export function stackItems(
     ),
     { label: "Logs", opens: "logs" },
     { label: "Web Address", opens: "web" },
+    { label: "Move", opens: "move" },
     { label: "Add Check", opens: "check" },
     addresses[0]
       ? { label: `Close the web address ${addresses[0].hostname} first.` }
@@ -250,12 +253,14 @@ export function StackMenu({
   node,
   servers,
   addresses,
+  moving,
 }: {
   entry: StackNode;
   stack: StackEntry;
   node: FleetNode | undefined;
   servers: StackNode[];
   addresses: WebAddress[];
+  moving?: MoveView;
 }) {
   const [open, setOpen] = useState<Opens | null>(null);
   const close = () => setOpen(null);
@@ -269,6 +274,11 @@ export function StackMenu({
   ];
   return (
     <>
+      {moving && node && (
+        <Button size="sm" variant="outline" onClick={() => setOpen("move")}>
+          {`Moving to ${servers.find((one) => one.nodeId === moving.target)?.name ?? "--"}`}
+        </Button>
+      )}
       <VerbMenu
         label={`Actions for ${stack.project}`}
         items={stackItems(entry, stack, addresses)}
@@ -301,6 +311,15 @@ export function StackMenu({
       )}
       {open === "adopt" && node && (
         <AdoptDialog node={node} project={stack.project} onClose={close} />
+      )}
+      {open === "move" && node && (
+        <MoveDialog
+          node={node}
+          project={stack.project}
+          servers={servers}
+          running={moving}
+          onClose={close}
+        />
       )}
       {open === "web" && node && (
         <WebAddressDialog

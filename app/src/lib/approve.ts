@@ -91,7 +91,7 @@ const refuse: Check = async () => false;
 const storeOf = (deps: Anchored) =>
   deps.store === undefined ? browserStore() : deps.store;
 
-async function anchored(
+export async function anchored(
   current: { document: NetworkDocument; hash: string },
   deps: Anchored,
 ) {
@@ -140,7 +140,7 @@ async function rekeyAnswer(parsed: unknown, name: string, sealKey: string) {
   };
 }
 
-function signers(
+export function signers(
   nodes: FleetNode[],
   machines: { node: string; name: string }[],
 ) {

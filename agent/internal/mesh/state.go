@@ -180,7 +180,7 @@ func (m *Mesh) rules(ctx context.Context, entry family, document network.Documen
 	self := m.Trust().NodeID
 	me, _ := member(document, self)
 	uplink := m.uplink(entry.family)
-	body := network.RenderRules(document, self, dropped, entry.family, uplink)
+	body := network.RenderRules(document, self, dropped, entry.family, uplink, m.admitted()...)
 	restored := whole == nil || !whole(body)
 	if restored {
 		if err := m.restore(ctx, entry.restore, body); err != nil {
@@ -229,12 +229,16 @@ func (m *Mesh) jumps(ctx context.Context, tool string, exit bool) (int, error) {
 	return inserted, nil
 }
 
-func (m *Mesh) own() network.Member {
+func (m *Mesh) Member(node string) (network.Member, bool) {
 	current, err := m.load()
 	if err != nil || !current.Joined || current.Document == nil {
-		return network.Member{}
+		return network.Member{}, false
 	}
-	me, _ := member(*current.Document, m.Trust().NodeID)
+	return member(*current.Document, node)
+}
+
+func (m *Mesh) own() network.Member {
+	me, _ := m.Member(m.Trust().NodeID)
 	return me
 }
 

@@ -279,6 +279,43 @@ server writes the `.env` with mode `0600` and never sends it back; Edit Compose
 shows only the names of its variables. A compose file is at most 32 KB and an `.env` at most
 16 KB.
 
+**Move.** **Move** in a stack's ⋯ menu moves a stack Krynodes runs to another
+Linux server in the private network, with its data. **To Server** lists the
+servers that are online with Docker. **Measure** asks the source what would
+move and shows the size, the access, the compose file, the image each service
+runs, the web addresses that follow and how Connections change; **Move** signs
+both servers' commands and the new rules with one passkey prompt, and a Full
+stack must be confirmed again for the new server. What moves: each named
+volume of the project, each file inside the stack's folder that a bind mount
+or the compose file names (an `env_file`, a `configs` or `secrets` file), the
+folder's `.env`, the stack's title, and the same images: the target pulls the
+exact digest the source runs, never a newer tag. On the target the image's
+tag is set to the moved digest, so other stacks there that use the same tag see
+that digest too. Its web addresses keep their
+hostnames and follow it, its checks follow its containers, and the
+Connections rules that reached its ports on the source now reach them on the
+target. The source gets a rule to reach them too, for its other stacks, and
+the dialog names every machine that may still use the old address. Refused at
+Measure, before anything stops: a bind mount or a named file with an absolute
+path, outside the stack's folder or the folder itself, an `external` volume, a
+volume with another driver or with `driver_opts`, an anonymous volume, an
+image with no registry digest, and a stack Krynodes does not run. The target
+refuses when its free space is below one and a half times the data, when a
+volume with one of the stack's names already exists there, and when one of the
+stack's published ports is in use there. Both ends are 64-bit; a move between
+processors (amd64 and arm64) runs each image's build for the target with the
+same data, and a database whose files belong to one processor will not start
+there, so the source then runs again. The source copies while the stack runs,
+then stops it and copies what changed; the downtime covers re-reading every
+file on the source, not only the changed ones. Hard links arrive as separate
+files. **Cancel** works until the source stops the stack. Once the stack runs
+on the target, the source stays stopped and will not start by itself, and a
+move never deletes its data there; delete it when you are sure. When the
+target stops answering after the hand-over, the source keeps its copy stopped
+and says "<target> did not say whether <stack> started. <stack> stays stopped
+on <source>; look at <target> before starting it here again." A laptop cannot
+be a source or a target yet.
+
 ## Web addresses
 
 **Web Address** in a stack's ⋯ menu gives one service of the stack a public

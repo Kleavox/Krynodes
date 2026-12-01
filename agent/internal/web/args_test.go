@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Kleavox/krynodes/agent/internal/argcheck"
 )
 
 type argsEntry struct {
@@ -49,12 +51,12 @@ func TestArgsMatchTheSharedFixture(t *testing.T) {
 
 func TestHostnames(t *testing.T) {
 	for _, host := range []string{"blog-server-1.example.test", "a.b", "x1.example.test"} {
-		if !hostValid(host) {
+		if !argcheck.Host(host) {
 			t.Errorf("refused %s", host)
 		}
 	}
 	for _, host := range []string{"", "example", "Blog.example.test", "-blog.example.test", "blog-.example.test", "blog..example.test", "blog.example.test.", "bl og.example.test", "blög.example.test", "blog_1.example.test", "*.example.test"} {
-		if hostValid(host) {
+		if argcheck.Host(host) {
 			t.Errorf("accepted %q", host)
 		}
 	}

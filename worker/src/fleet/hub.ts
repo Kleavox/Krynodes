@@ -17,6 +17,7 @@ import {
 } from "../lib/mail";
 import { clearOldOutput } from "../routes/actions";
 import { settle } from "../web/addresses";
+import { moveResult } from "./moves";
 import { HubNetwork } from "./network";
 
 const AGENT = "agent";
@@ -83,6 +84,7 @@ const dueAt = (start: string, mailed: string | null) =>
 export class FleetHub implements DurableObject {
   private readonly ctx: DurableObjectState;
   private readonly env: Env;
+  private readonly self: Env;
   private readonly network: HubNetwork;
   private readonly inventories = new Map<string, string>();
   private mailOff = false;
@@ -93,6 +95,16 @@ export class FleetHub implements DurableObject {
   constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx;
     this.env = env;
+    this.self = {
+      ...env,
+      FLEET: {
+        idFromName: () => "fleet",
+        get: () => ({
+          fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+            this.fetch(new Request(input, init)),
+        }),
+      } as unknown as DurableObjectNamespace,
+    };
     this.network = new HubNetwork(env.DB, ctx.storage, {
       send: (nodeId, message) => this.sendTo(nodeId, message),
       online: () => this.online(),
@@ -818,6 +830,13 @@ export class FleetHub implements DurableObject {
         result.id,
       );
       this.announce(["stacks"]);
+    }
+    if (
+      !pending ||
+      (pending.kind === "stack" &&
+        (pending.action === "move" || pending.action === "receive"))
+    ) {
+      await moveResult(this.self, nodeId, result.id, result.ok, result.message);
     }
     const trusted = result.trust
       ? await this.storeTrust(nodeId, result.trust)

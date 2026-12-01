@@ -1,7 +1,7 @@
 import { documentHash, pickAddresses } from "@krynodes/protocol";
 import { z } from "zod";
 
-import type { KrynodesApp, KrynodesContext } from "../env";
+import type { Env, KrynodesApp, KrynodesContext } from "../env";
 import {
   announce,
   onlineNodes,
@@ -22,7 +22,7 @@ const RANGE = /^10\.88\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.0\/24$/u;
 const TOPICS = ["network", "fleet", "history"];
 const MAX_CHANGES = 50;
 
-const documentBodySchema = z.strictObject({
+export const documentBodySchema = z.strictObject({
   signed: z.string().min(1).max(MAX_SIGNED),
   change: z.string().trim().min(1).max(300),
   detail: z.string().trim().max(2000).nullable().default(null),
@@ -106,6 +106,277 @@ const REQUEST_FLIPS = {
     change: (name: string) => `Ask ${name} to join again`,
   },
 } as const;
+
+export interface Refusal {
+  status: 400 | 404 | 409 | 422;
+  code: string;
+  message: string;
+}
+
+const refused = (
+  status: Refusal["status"],
+  code: string,
+  message: string,
+): { refusal: Refusal } => ({ refusal: { status, code, message } });
+
+const notNext = () =>
+  refused(
+    409,
+    "VERSION_NOT_NEXT",
+    "Someone changed the network meanwhile. Open it again.",
+  );
+
+export async function checkDocument(
+  env: Env,
+  signed: string,
+  change: string,
+  detail: string | null,
+): Promise<
+  { refusal: Refusal } | { version: number; statements: D1PreparedStatement[] }
+> {
+  const read = readSigned(signed);
+  if (!read || (read.document.deleted && read.document.members.length > 0)) {
+    return refused(400, "INVALID_REQUEST", "Check the submitted fields.");
+  }
+  if (!assertionVerified(read.signed.grant.authenticatorData)) {
+    return refused(
+      400,
+      "VERIFICATION_NEEDED",
+      "This passkey was opened without your fingerprint, face or PIN. Open it with one of those.",
+    );
+  }
+  const { document } = read;
+  const db = env.DB;
+  const row = await readNetwork(db);
+  const parent = row
+    ? await db
+        .prepare("SELECT hash FROM network_documents WHERE version = ?")
+        .bind(row.version)
+        .first<string>("hash")
+    : null;
+  if (
+    document.version !== (row?.version ?? 0) + 1 ||
+    document.parent !== (parent ?? undefined)
+  ) {
+    return notNext();
+  }
+  const creating = !row || row.deleted === 1;
+  if (!creating && document.range !== row.cidr) {
+    return refused(
+      422,
+      "RANGE_CHANGED",
+      `The network keeps its range ${row.cidr}. Delete it and create it again to change it.`,
+    );
+  }
+  const machines = await machinesAnd(
+    db,
+    document.members.map((member) => member.node),
+  );
+  const held = creating
+    ? new Map<string, { node_id: string; name: string }>()
+    : await db
+        .prepare(
+          `SELECT a.address, a.node_id, n.name FROM network_addresses a
+           JOIN nodes n ON n.id = a.node_id WHERE a.freed_at IS NULL`,
+        )
+        .all<{ address: string; node_id: string; name: string }>()
+        .then((rows) => new Map(rows.results.map((row) => [row.address, row])));
+  for (const member of document.members) {
+    const machine = machines.get(member.node);
+    if (!machine) {
+      return refused(404, "NOT_FOUND", `${member.name} is not enrolled.`);
+    }
+    if ((member.kind ?? "server") !== machine.kind) {
+      return refused(
+        422,
+        "WRONG_KIND",
+        `The document lists ${machine.name} as the wrong kind of member.`,
+      );
+    }
+    const joined = machine.state === "in";
+    if (!joined && machine.state !== "requested") {
+      return refused(
+        422,
+        "NOT_REQUESTED",
+        `${machine.name} has not asked to join the private network.`,
+      );
+    }
+    const announced =
+      joined &&
+      machine.announce_signature !== null &&
+      member.key === machine.announce_key;
+    if (
+      member.signer !== machine.signer ||
+      member.sealKey !== machine.seal_key ||
+      (member.key !== machine.key && !announced)
+    ) {
+      return refused(
+        422,
+        "KEY_CHANGED",
+        `${machine.name}'s keys differ from the ones it reported. Open it again.`,
+      );
+    }
+    if (joined && member.address !== machine.address) {
+      return refused(
+        422,
+        "ADDRESS_CHANGED",
+        `${machine.name} keeps its address ${machine.address}.`,
+      );
+    }
+    if (!joined && machine.ready !== 1) {
+      return refused(
+        422,
+        "NOT_READY",
+        machine.reason
+          ? `${machine.name} cannot join: ${machine.reason}`
+          : `${machine.name} is not ready to join the private network.`,
+      );
+    }
+    const holder = held.get(member.address);
+    if (!joined && holder && holder.node_id !== member.node) {
+      return refused(
+        422,
+        "ADDRESS_TAKEN",
+        `${member.address} is still held by ${holder.name}. Open it again.`,
+      );
+    }
+  }
+  const kept = new Set(document.members.map((member) => member.node));
+  const leaving = [...machines.values()]
+    .filter((machine) => machine.state === "in" && !kept.has(machine.id))
+    .map((machine) => machine.id);
+  const owners = new Map<string, string>();
+  for (const machine of machines.values()) {
+    for (const key of [machine.key, machine.announce_key]) {
+      if (key) owners.set(key, machine.id);
+    }
+  }
+  const blocked = [
+    ...new Set([
+      ...document.blocked,
+      ...document.members.filter((one) => one.cut).map((one) => one.key),
+    ]),
+  ].map((key) => ({ key, node: owners.get(key) ?? null }));
+  const at = new Date().toISOString();
+  const statements = [
+    db
+      .prepare(
+        `INSERT INTO network (id, cidr, port, mtu, version, dns, deleted, created_at)
+         VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT (id) DO UPDATE SET
+           cidr = excluded.cidr, port = excluded.port, mtu = excluded.mtu,
+           version = excluded.version, dns = excluded.dns, deleted = excluded.deleted,
+           created_at = CASE WHEN network.deleted = 1
+             THEN excluded.created_at ELSE network.created_at END`,
+      )
+      .bind(
+        document.range,
+        document.port,
+        document.mtu,
+        document.version,
+        document.dns ? JSON.stringify(document.dns) : null,
+        document.deleted ? 1 : 0,
+        at,
+      ),
+    db
+      .prepare(
+        "INSERT INTO network_documents (version, signed, hash, created_at) VALUES (?1, ?2, ?3, ?4)",
+      )
+      .bind(document.version, signed, await documentHash(read.body), at),
+    ...(creating || document.deleted
+      ? [db.prepare("DELETE FROM network_addresses")]
+      : []),
+    ...(creating
+      ? [db.prepare("DELETE FROM network_members WHERE state = 'leaving'")]
+      : []),
+    db
+      .prepare(
+        `INSERT INTO network_members (node_id, state, key, signer, address, port, mtu,
+           endpoint, nat, since, joined_at)
+         SELECT json_extract(value, '$.node'), 'in', json_extract(value, '$.key'),
+                json_extract(value, '$.signer'), json_extract(value, '$.address'),
+                json_extract(value, '$.port'), json_extract(value, '$.mtu'),
+                json_extract(value, '$.endpoint'), json_extract(value, '$.nat'), ?1, ?1
+         FROM json_each(?2) WHERE true
+         ON CONFLICT (node_id) DO UPDATE SET
+           key = excluded.key, signer = excluded.signer, address = excluded.address,
+           port = excluded.port, mtu = excluded.mtu, endpoint = excluded.endpoint,
+           nat = excluded.nat,
+           announce_key = CASE WHEN network_members.announce_key = excluded.key
+             THEN NULL ELSE network_members.announce_key END,
+           announce_signature = CASE WHEN network_members.announce_key = excluded.key
+             THEN NULL ELSE network_members.announce_signature END,
+           since = CASE WHEN network_members.state = 'in'
+             THEN network_members.since ELSE excluded.since END,
+           joined_at = CASE WHEN network_members.state = 'in'
+             THEN network_members.joined_at ELSE excluded.joined_at END,
+           state = 'in'`,
+      )
+      .bind(
+        at,
+        JSON.stringify(
+          document.members.map((member) => ({
+            ...member,
+            nat: member.nat ? 1 : 0,
+          })),
+        ),
+      ),
+    db
+      .prepare(
+        `INSERT INTO network_addresses (address, node_id, freed_at)
+         SELECT json_extract(value, '$.address'), json_extract(value, '$.node'), NULL
+         FROM json_each(?1) WHERE true
+         ON CONFLICT (address) DO UPDATE SET node_id = excluded.node_id, freed_at = NULL`,
+      )
+      .bind(JSON.stringify(document.members)),
+    db
+      .prepare(
+        `UPDATE network_members SET state = 'leaving', since = ?1
+         WHERE node_id IN (SELECT value FROM json_each(?2))`,
+      )
+      .bind(at, JSON.stringify(leaving)),
+    db
+      .prepare(
+        `DELETE FROM network_links
+         WHERE a IN (SELECT value FROM json_each(?1)) OR b IN (SELECT value FROM json_each(?1))`,
+      )
+      .bind(JSON.stringify(leaving)),
+    db
+      .prepare(
+        `UPDATE network_addresses SET freed_at = ?1
+         WHERE freed_at IS NULL AND node_id IN (SELECT value FROM json_each(?2))`,
+      )
+      .bind(at, JSON.stringify(leaving)),
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO network_blocked (key, node_id, at)
+         SELECT json_extract(value, '$.key'), json_extract(value, '$.node'), ?1
+         FROM json_each(?2)`,
+      )
+      .bind(at, JSON.stringify(blocked)),
+    changeStatement(db, at, change, detail, [...kept, ...leaving]),
+  ];
+  return { version: document.version, statements };
+}
+
+export async function publishDocument(
+  env: Env,
+  signed: string,
+  change: string,
+  detail: string | null,
+): Promise<{ refusal: Refusal } | { version: number }> {
+  const checked = await checkDocument(env, signed, change, detail);
+  if ("refusal" in checked) return checked;
+  try {
+    await env.DB.batch(checked.statements);
+  } catch (error) {
+    if (!isUnique(error)) throw error;
+    return notNext();
+  }
+  await pushDocument(env, checked.version);
+  await announce(env, TOPICS);
+  return { version: checked.version };
+}
 
 export function registerNetworkRoutes(app: KrynodesApp): void {
   app.get("/api/network", async (context) => {
@@ -242,269 +513,18 @@ export function registerNetworkRoutes(app: KrynodesApp): void {
 
   app.post("/api/network/document", async (context) => {
     const body = documentBodySchema.safeParse(await readJson(context));
-    const read = body.success ? readSigned(body.data.signed) : null;
-    if (
-      !body.success ||
-      !read ||
-      (read.document.deleted && read.document.members.length > 0)
-    ) {
-      return invalidRequest(context);
-    }
-    if (!assertionVerified(read.signed.grant.authenticatorData)) {
-      return refuse(
-        context,
-        400,
-        "VERIFICATION_NEEDED",
-        "This passkey was opened without your fingerprint, face or PIN. Open it with one of those.",
-      );
-    }
-    const { document } = read;
-    const db = context.env.DB;
-    const row = await readNetwork(db);
-    const parent = row
-      ? await db
-          .prepare("SELECT hash FROM network_documents WHERE version = ?")
-          .bind(row.version)
-          .first<string>("hash")
-      : null;
-    if (
-      document.version !== (row?.version ?? 0) + 1 ||
-      document.parent !== (parent ?? undefined)
-    ) {
-      return refuse(
-        context,
-        409,
-        "VERSION_NOT_NEXT",
-        "Someone changed the network meanwhile. Open it again.",
-      );
-    }
-    const creating = !row || row.deleted === 1;
-    if (!creating && document.range !== row.cidr) {
-      return refuse(
-        context,
-        422,
-        "RANGE_CHANGED",
-        `The network keeps its range ${row.cidr}. Delete it and create it again to change it.`,
-      );
-    }
-    const machines = await machinesAnd(
-      db,
-      document.members.map((member) => member.node),
+    if (!body.success) return invalidRequest(context);
+    const published = await publishDocument(
+      context.env,
+      body.data.signed,
+      body.data.change,
+      body.data.detail,
     );
-    const held = creating
-      ? new Map<string, { node_id: string; name: string }>()
-      : await db
-          .prepare(
-            `SELECT a.address, a.node_id, n.name FROM network_addresses a
-             JOIN nodes n ON n.id = a.node_id WHERE a.freed_at IS NULL`,
-          )
-          .all<{ address: string; node_id: string; name: string }>()
-          .then(
-            (rows) => new Map(rows.results.map((row) => [row.address, row])),
-          );
-    for (const member of document.members) {
-      const machine = machines.get(member.node);
-      if (!machine) {
-        return refuse(
-          context,
-          404,
-          "NOT_FOUND",
-          `${member.name} is not enrolled.`,
-        );
-      }
-      if ((member.kind ?? "server") !== machine.kind) {
-        return refuse(
-          context,
-          422,
-          "WRONG_KIND",
-          `The document lists ${machine.name} as the wrong kind of member.`,
-        );
-      }
-      const joined = machine.state === "in";
-      if (!joined && machine.state !== "requested") {
-        return notRequested(context, machine.name);
-      }
-      const announced =
-        joined &&
-        machine.announce_signature !== null &&
-        member.key === machine.announce_key;
-      if (
-        member.signer !== machine.signer ||
-        member.sealKey !== machine.seal_key ||
-        (member.key !== machine.key && !announced)
-      ) {
-        return refuse(
-          context,
-          422,
-          "KEY_CHANGED",
-          `${machine.name}'s keys differ from the ones it reported. Open it again.`,
-        );
-      }
-      if (joined && member.address !== machine.address) {
-        return refuse(
-          context,
-          422,
-          "ADDRESS_CHANGED",
-          `${machine.name} keeps its address ${machine.address}.`,
-        );
-      }
-      if (!joined && machine.ready !== 1) {
-        return refuse(
-          context,
-          422,
-          "NOT_READY",
-          machine.reason
-            ? `${machine.name} cannot join: ${machine.reason}`
-            : `${machine.name} is not ready to join the private network.`,
-        );
-      }
-      const holder = held.get(member.address);
-      if (!joined && holder && holder.node_id !== member.node) {
-        return refuse(
-          context,
-          422,
-          "ADDRESS_TAKEN",
-          `${member.address} is still held by ${holder.name}. Open it again.`,
-        );
-      }
+    if ("refusal" in published) {
+      const { status, code, message } = published.refusal;
+      return context.json({ code, message }, status);
     }
-    const kept = new Set(document.members.map((member) => member.node));
-    const leaving = [...machines.values()]
-      .filter((machine) => machine.state === "in" && !kept.has(machine.id))
-      .map((machine) => machine.id);
-    const owners = new Map<string, string>();
-    for (const machine of machines.values()) {
-      for (const key of [machine.key, machine.announce_key]) {
-        if (key) owners.set(key, machine.id);
-      }
-    }
-    const blocked = [
-      ...new Set([
-        ...document.blocked,
-        ...document.members.filter((one) => one.cut).map((one) => one.key),
-      ]),
-    ].map((key) => ({ key, node: owners.get(key) ?? null }));
-    const at = new Date().toISOString();
-    const statements = [
-      db
-        .prepare(
-          `INSERT INTO network (id, cidr, port, mtu, version, dns, deleted, created_at)
-           VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
-           ON CONFLICT (id) DO UPDATE SET
-             cidr = excluded.cidr, port = excluded.port, mtu = excluded.mtu,
-             version = excluded.version, dns = excluded.dns, deleted = excluded.deleted,
-             created_at = CASE WHEN network.deleted = 1
-               THEN excluded.created_at ELSE network.created_at END`,
-        )
-        .bind(
-          document.range,
-          document.port,
-          document.mtu,
-          document.version,
-          document.dns ? JSON.stringify(document.dns) : null,
-          document.deleted ? 1 : 0,
-          at,
-        ),
-      db
-        .prepare(
-          "INSERT INTO network_documents (version, signed, hash, created_at) VALUES (?1, ?2, ?3, ?4)",
-        )
-        .bind(
-          document.version,
-          body.data.signed,
-          await documentHash(read.body),
-          at,
-        ),
-      ...(creating || document.deleted
-        ? [db.prepare("DELETE FROM network_addresses")]
-        : []),
-      ...(creating
-        ? [db.prepare("DELETE FROM network_members WHERE state = 'leaving'")]
-        : []),
-      db
-        .prepare(
-          `INSERT INTO network_members (node_id, state, key, signer, address, port, mtu,
-             endpoint, nat, since, joined_at)
-           SELECT json_extract(value, '$.node'), 'in', json_extract(value, '$.key'),
-                  json_extract(value, '$.signer'), json_extract(value, '$.address'),
-                  json_extract(value, '$.port'), json_extract(value, '$.mtu'),
-                  json_extract(value, '$.endpoint'), json_extract(value, '$.nat'), ?1, ?1
-           FROM json_each(?2) WHERE true
-           ON CONFLICT (node_id) DO UPDATE SET
-             key = excluded.key, signer = excluded.signer, address = excluded.address,
-             port = excluded.port, mtu = excluded.mtu, endpoint = excluded.endpoint,
-             nat = excluded.nat,
-             announce_key = CASE WHEN network_members.announce_key = excluded.key
-               THEN NULL ELSE network_members.announce_key END,
-             announce_signature = CASE WHEN network_members.announce_key = excluded.key
-               THEN NULL ELSE network_members.announce_signature END,
-             since = CASE WHEN network_members.state = 'in'
-               THEN network_members.since ELSE excluded.since END,
-             joined_at = CASE WHEN network_members.state = 'in'
-               THEN network_members.joined_at ELSE excluded.joined_at END,
-             state = 'in'`,
-        )
-        .bind(
-          at,
-          JSON.stringify(
-            document.members.map((member) => ({
-              ...member,
-              nat: member.nat ? 1 : 0,
-            })),
-          ),
-        ),
-      db
-        .prepare(
-          `INSERT INTO network_addresses (address, node_id, freed_at)
-           SELECT json_extract(value, '$.address'), json_extract(value, '$.node'), NULL
-           FROM json_each(?1) WHERE true
-           ON CONFLICT (address) DO UPDATE SET node_id = excluded.node_id, freed_at = NULL`,
-        )
-        .bind(JSON.stringify(document.members)),
-      db
-        .prepare(
-          `UPDATE network_members SET state = 'leaving', since = ?1
-           WHERE node_id IN (SELECT value FROM json_each(?2))`,
-        )
-        .bind(at, JSON.stringify(leaving)),
-      db
-        .prepare(
-          `DELETE FROM network_links
-           WHERE a IN (SELECT value FROM json_each(?1)) OR b IN (SELECT value FROM json_each(?1))`,
-        )
-        .bind(JSON.stringify(leaving)),
-      db
-        .prepare(
-          `UPDATE network_addresses SET freed_at = ?1
-           WHERE freed_at IS NULL AND node_id IN (SELECT value FROM json_each(?2))`,
-        )
-        .bind(at, JSON.stringify(leaving)),
-      db
-        .prepare(
-          `INSERT OR IGNORE INTO network_blocked (key, node_id, at)
-           SELECT json_extract(value, '$.key'), json_extract(value, '$.node'), ?1
-           FROM json_each(?2)`,
-        )
-        .bind(at, JSON.stringify(blocked)),
-      changeStatement(db, at, body.data.change, body.data.detail, [
-        ...kept,
-        ...leaving,
-      ]),
-    ];
-    try {
-      await db.batch(statements);
-    } catch (error) {
-      if (!isUnique(error)) throw error;
-      return refuse(
-        context,
-        409,
-        "VERSION_NOT_NEXT",
-        "Someone changed the network meanwhile. Open it again.",
-      );
-    }
-    await pushDocument(context.env, document.version);
-    await announce(context.env, TOPICS);
-    return context.json({ version: document.version });
+    return context.json(published);
   });
 
   for (const [verb, flip] of Object.entries(REQUEST_FLIPS)) {

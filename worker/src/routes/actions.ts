@@ -14,6 +14,7 @@ import { z } from "zod";
 
 import type { Env, KrynodesApp } from "../env";
 import { announce, sendCommand } from "../fleet/client";
+import { MOVE_SILENT_MS, type Prepared, runningMoves } from "../fleet/moves";
 import { fromB64url } from "../lib/b64url";
 import { type Pending, teamOf } from "../web/addresses";
 import {
@@ -28,7 +29,7 @@ const NO_ANSWER_MS = 30 * 60_000;
 const MAX_LIMIT = 50;
 const OUTPUT_KEPT_MS = 24 * 60 * 60_000;
 
-const actionSchema = z
+export const actionSchema = z
   .strictObject({
     nodeId: z.string().min(1).max(64),
     id: z.string().min(1).max(64),
@@ -40,12 +41,14 @@ const actionSchema = z
   })
   .refine((value) => COMMAND_ACTIONS[value.kind].includes(value.action));
 
-type Action = z.infer<typeof actionSchema>;
+export type Action = z.infer<typeof actionSchema>;
 
 const isStackKind = (kind: string): kind is StackKind =>
   Object.hasOwn(STACK_ACTIONS, kind);
 
-function signedCommandOf(action: Action): Record<string, unknown> | null {
+export function signedCommandOf(
+  action: Action,
+): Record<string, unknown> | null {
   try {
     const signed = signedCommandSchema.parse(JSON.parse(action.signed));
     const command = JSON.parse(
@@ -121,6 +124,29 @@ async function stackRefusal(
   }
   if (action.action === "restore" || action.action === "purge") return null;
   return runs ? null : `${server} has no stack named ${name}.`;
+}
+
+const UNLOCKED = ["measure", "logs", "read", "cancel"];
+
+export async function moveLock(
+  db: D1Database,
+  action: Pick<Action, "nodeId" | "kind" | "name" | "action">,
+): Promise<string | null> {
+  for (const move of await runningMoves(db, action.nodeId)) {
+    const { containers, hostnames } = JSON.parse(move.prepared) as Prepared;
+    if (
+      (action.kind === "stack" &&
+        action.name === move.project &&
+        !UNLOCKED.includes(action.action)) ||
+      (action.kind === "container" && containers.includes(action.name)) ||
+      (action.kind === "web" && hostnames.includes(action.name)) ||
+      action.kind === "agent" ||
+      action.kind === "host"
+    ) {
+      return `${move.project} is moving from ${move.source} to ${move.target}; wait for the move to finish.`;
+    }
+  }
+  return null;
 }
 
 export async function webBusy(
@@ -220,10 +246,14 @@ interface ActionRow {
   node_name: string;
 }
 
+const moving = (row: ActionRow) =>
+  row.kind === "stack" && (row.action === "move" || row.action === "receive");
+
 const present = (row: ActionRow, now = Date.now()) => {
   const silent =
     (row.status === "sent" || row.status === "running") &&
-    now - Date.parse(row.created_at) > NO_ANSWER_MS;
+    now - Date.parse(row.created_at) >
+      (moving(row) ? MOVE_SILENT_MS : NO_ANSWER_MS);
   return {
     id: row.id,
     nodeId: row.node_id,
@@ -267,6 +297,14 @@ export function registerActionRoutes(app: KrynodesApp): void {
         404,
       );
     }
+    if (kind === "stack" && (action === "move" || action === "receive")) {
+      return context.json(
+        { code: "REFUSED", message: "Start a move from the Move dialog." },
+        400,
+      );
+    }
+    const locked = await moveLock(db, body.data);
+    if (locked) return context.json({ code: "MOVING", message: locked }, 409);
     const refusal = isStackKind(kind)
       ? await stackRefusal(db, body.data, kind, node.name)
       : kind === "web"

@@ -66,7 +66,7 @@ export function parsePorts(
 export const namesOf = (document: NetworkDocument) =>
   new Map(document.members.map((one) => [one.node, one.name]));
 
-const sideName = (side: Side, names: ReadonlyMap<string, string>) =>
+export const sideName = (side: Side, names: ReadonlyMap<string, string>) =>
   "node" in side
     ? (names.get(side.node) ?? "Unknown machine")
     : side.group === "laptops"

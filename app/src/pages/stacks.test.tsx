@@ -233,6 +233,7 @@ describe("the stacks page", () => {
       "Restart",
       "Logs",
       "Web Address",
+      "Move",
       "Add Check",
       "Remove",
     ]);
@@ -244,6 +245,15 @@ describe("the stacks page", () => {
       name: "web",
       destructive: true,
     });
+  });
+
+  it("Move opens its dialog and is offered only for a stack Krynodes manages", () => {
+    expect(
+      stackItems(entry(), stack()).find((one) => one.label === "Move"),
+    ).toEqual({ label: "Move", opens: "move" });
+    expect(labels(stackItems(entry(), stack({ own: false })))).not.toContain(
+      "Move",
+    );
   });
 
   it("Web Address opens its dialog and is offered only for a stack Krynodes manages", () => {

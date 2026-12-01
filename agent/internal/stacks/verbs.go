@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,8 +20,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Kleavox/krynodes/agent/internal/argcheck"
 	"github.com/Kleavox/krynodes/agent/internal/daemon"
 	"github.com/Kleavox/krynodes/agent/internal/docker"
+	"github.com/Kleavox/krynodes/agent/internal/network"
 	"github.com/Kleavox/krynodes/agent/internal/platform"
 	"github.com/Kleavox/krynodes/agent/internal/safefile"
 	"github.com/Kleavox/krynodes/agent/internal/seal"
@@ -42,6 +45,8 @@ const (
 	maxNetwork       = 32
 	maxLines         = 500
 	maxNames         = 64
+	maxMoveAddresses = 16
+	maxSecret        = 512
 	maxCopies        = 64
 	runFile          = "compose.run.json"
 	stateFormat      = "{{.Service}}\t{{.State}}\t{{.Health}}\t{{.ExitCode}}"
@@ -66,18 +71,21 @@ var (
 	locks         sync.Map
 	binMu         sync.Mutex
 	sealedText    = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	portText      = regexp.MustCompile(`^[1-9]\d{0,4}$`)
 	linesText     = regexp.MustCompile(`^[1-9]\d{0,2}$`)
+	movePool      = netip.MustParsePrefix("10.88.0.0/16")
 	pastTense     = map[string]string{"start": "started", "stop": "stopped", "restart": "restarted"}
-	steps         = []string{stepChecking, stepPulling, stepStarting, stepWaiting, stepBack, stepDocker}
+	steps         = []string{stepChecking, stepPulling, stepStarting, stepWaiting, stepBack, stepDocker, stepCopying, stepStopping, stepChanges, stepCopyChanges, stepVerifying, stepStartingOn}
 	labels        = map[string]string{
 		"create": "Create", "deploy": "Deploy", "edit": "Edit", "read": "Read", "rollback": "Rollback",
 		"start": "Start", "stop": "Stop", "restart": "Restart", "remove": "Remove", "restore": "Restore",
-		"purge": "Delete", "adopt": "Adopt", "logs": "Logs",
+		"purge": "Delete", "adopt": "Adopt", "logs": "Logs", "measure": "Measure", "move": "Move", "receive": "Receive",
+		"cancel": "Cancel",
 	}
+	plainFailures = []string{"measure", "move", "receive", "cancel"}
+	unlocked      = []string{"logs", "read", "measure", "cancel"}
 	standardFiles = []string{"compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"}
 	verbs         = map[string][]string{
-		"stack":     {"create", "deploy", "edit", "read", "rollback", "start", "stop", "restart", "remove", "restore", "purge", "adopt", "logs"},
+		"stack":     {"create", "deploy", "edit", "read", "rollback", "start", "stop", "restart", "remove", "restore", "purge", "adopt", "logs", "measure", "move", "receive", "cancel"},
 		"container": {"start", "stop", "restart", "logs"},
 		"unit":      {"start", "stop", "restart"},
 		"docker":    {"install"},
@@ -95,6 +103,9 @@ type Env struct {
 	Checks   *docker.Checks
 	Now      func() time.Time
 	Platform platform.Env
+	Admit    func(ctx context.Context, from netip.Addr, port int) (func(), error)
+	Peer     func(node string) (network.Member, bool)
+	Web      Routes
 }
 
 func (e Env) server() string {
@@ -127,7 +138,8 @@ func Handlers(env Env) map[string]daemon.Handler {
 	stack := map[string]daemon.Handler{
 		"create": env.create, "deploy": env.deploy, "edit": env.edit, "read": env.read, "rollback": env.rollback,
 		"start": env.lifecycle, "stop": env.lifecycle, "restart": env.lifecycle, "remove": env.remove,
-		"restore": env.restore, "purge": env.purge, "adopt": env.adopt, "logs": env.logs,
+		"restore": env.restore, "purge": env.purge, "adopt": env.adopt, "logs": env.logs, "measure": env.measure,
+		"move": env.move, "receive": env.receive, "cancel": env.cancel,
 	}
 	handlers := map[string]daemon.Handler{"docker/install": env.guarded(env.installDocker)}
 	for action, handle := range stack {
@@ -152,7 +164,7 @@ func (e Env) guarded(handle daemon.Handler) daemon.Handler {
 		case !ArgsValid(cmd.Kind, cmd.Action, cmd.Args):
 			return "", fmt.Errorf("%s %s came with arguments this server does not take", cmd.Kind, cmd.Action)
 		}
-		if cmd.Kind == "stack" || cmd.Kind == "container" {
+		if cmd.Kind == "container" || cmd.Kind == "stack" && !slices.Contains(plainFailures, cmd.Action) {
 			defer func() {
 				if err != nil {
 					message, err = "", e.sealFailure(ctx, cmd, err)
@@ -173,14 +185,14 @@ func (e Env) guarded(handle daemon.Handler) daemon.Handler {
 			cmd.Args = maps.Clone(cmd.Args)
 			cmd.Args["compose"] = string(plain)
 		}
-		if cmd.Kind == "stack" && cmd.Action != "logs" && cmd.Action != "read" {
+		if cmd.Kind == "stack" && !slices.Contains(unlocked, cmd.Action) {
 			defer lock(cmd.Name)()
 		}
 		if e.Checks != nil {
 			defer e.Checks.Changed()
 		}
 		return handle(ctx, cmd, func(line string) {
-			if slices.Contains(steps, line) {
+			if slices.ContainsFunc(steps, func(step string) bool { return strings.HasPrefix(line, step) }) {
 				progress(line)
 			}
 		})
@@ -227,7 +239,7 @@ func ArgsValid(kind, action string, args map[string]string) bool {
 			return false
 		}
 	}
-	return true
+	return kind != "stack" || action != "receive" || receiveLinked(args)
 }
 
 func shape(kind, action string) (map[string]rule, map[string]rule) {
@@ -238,6 +250,11 @@ func shape(kind, action string) (map[string]rule, map[string]rule) {
 		may = map[string]rule{"env": envValid, "title": docker.TitleValid, "names": namesValid}
 	case kind == "stack" && action == "adopt":
 		need = map[string]rule{"access": accessValid}
+	case kind == "stack" && action == "move":
+		need = map[string]rule{"target": argcheck.UUID, "address": addressValid, "secret": secretValid}
+	case kind == "stack" && action == "receive":
+		need = map[string]rule{"source": argcheck.UUID, "address": addressValid, "secret": secretValid, "access": accessValid, "compose": argcheck.Hash, "images": argcheck.Hash, "network": networkValid}
+		may = map[string]rule{"addresses": addressesValid, "tunnel": argcheck.UUID, "account": argcheck.Account, "credentials": argcheck.Credentials, "team": argcheck.Team}
 	case action == "logs":
 		need = map[string]rule{"lines": linesValid}
 		if kind == "stack" {
@@ -252,6 +269,34 @@ func shape(kind, action string) (map[string]rule, map[string]rule) {
 
 func composeValid(text string) bool {
 	return len(text) <= maxSealedCompose && sealedText.MatchString(text)
+}
+
+func secretValid(text string) bool { return len(text) <= maxSecret && sealedText.MatchString(text) }
+
+func addressValid(text string) bool {
+	address, err := netip.ParseAddr(text)
+	if err != nil || !address.Is4() || address.String() != text || !movePool.Contains(address) {
+		return false
+	}
+	host := address.As4()[3]
+	return host >= 1 && host <= 254
+}
+
+func addressesValid(text string) bool {
+	_, ok := parseMoveAddresses(text)
+	return ok
+}
+
+func receiveLinked(args map[string]string) bool {
+	_, hasAddresses := args["addresses"]
+	entries, _ := parseMoveAddresses(args["addresses"])
+	for _, key := range []string{"tunnel", "account", "credentials"} {
+		if _, given := args[key]; given != hasAddresses {
+			return false
+		}
+	}
+	_, hasTeam := args["team"]
+	return hasTeam == slices.ContainsFunc(entries, func(one moveAddress) bool { return one.Mode == "allow" })
 }
 
 func accessValid(text string) bool { return text == "contained" || text == "full" }
@@ -269,8 +314,7 @@ func networkValid(text string) bool {
 	}
 	ports := strings.Split(text, ",")
 	for index, port := range ports {
-		number, err := strconv.Atoi(port)
-		if !portText.MatchString(port) || err != nil || number > 65535 || slices.Contains(ports[:index], port) {
+		if _, ok := argcheck.Port(port); !ok || slices.Contains(ports[:index], port) {
 			return false
 		}
 	}
@@ -1297,4 +1341,41 @@ func cut(output []byte) string {
 		text = text[1:]
 	}
 	return cutLine + text
+}
+
+type moveAddress struct {
+	Hostname string
+	Mode     string
+	Service  string
+	Port     int
+	Aud      string
+}
+
+func parseMoveAddresses(text string) ([]moveAddress, bool) {
+	entries := strings.Split(text, ",")
+	if len(entries) > maxMoveAddresses {
+		return nil, false
+	}
+	found := make([]moveAddress, 0, len(entries))
+	for _, entry := range entries {
+		parts := strings.Split(entry, "|")
+		if len(parts) != 5 {
+			return nil, false
+		}
+		one := moveAddress{Hostname: parts[0], Mode: parts[1], Service: parts[2], Aud: parts[4]}
+		port, portOK := argcheck.Port(parts[3])
+		one.Port = port
+		switch {
+		case !argcheck.Host(one.Hostname),
+			one.Mode != "allow" && one.Mode != "everyone",
+			slices.ContainsFunc(found, func(other moveAddress) bool { return other.Hostname == one.Hostname }),
+			!docker.ServiceName.MatchString(one.Service),
+			!portOK,
+			one.Mode == "allow" && !argcheck.Hash(one.Aud),
+			one.Mode == "everyone" && one.Aud != "-":
+			return nil, false
+		}
+		found = append(found, one)
+	}
+	return found, true
 }

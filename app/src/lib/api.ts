@@ -12,10 +12,12 @@ import type {
   Device,
   FleetNode,
   LaptopCode,
+  MoveView,
   NetworkApplied,
   NetworkChange,
   NetworkNext,
   NetworkView,
+  PreparedMove,
   SessionResponse,
   StackNode,
 } from "../types";
@@ -65,6 +67,38 @@ export function useRefreshStacks() {
     void client.invalidateQueries({ queryKey: queryKeys.web });
   };
 }
+
+const MOVES = [...queryKeys.stacks, "moves"];
+const MOVE_POLL_MS = 10_000;
+
+export function useRunningMoves() {
+  return useQuery({
+    queryKey: MOVES,
+    queryFn: () => apiFetch<MoveView[]>("/api/moves?running=1"),
+    refetchInterval: 30_000,
+  });
+}
+
+export const moveKey = (id: string) => [...MOVES, id];
+
+export function useMove(id: string | null) {
+  return useQuery({
+    queryKey: moveKey(id ?? ""),
+    queryFn: () => movesApi.get(id!),
+    enabled: id !== null,
+    refetchInterval: (query) =>
+      query.state.data?.state === "running" ? MOVE_POLL_MS : false,
+  });
+}
+
+export const movesApi = {
+  prepare: (body: { source: string; target: string; project: string }) =>
+    post<PreparedMove>("/api/moves", body),
+  start: (id: string, body: object) =>
+    post<MoveView>(`/api/moves/${encodeURIComponent(id)}/start`, body),
+  get: (id: string) =>
+    apiFetch<MoveView>(`/api/moves/${encodeURIComponent(id)}`),
+};
 
 export const checksApi = {
   add: (body: { nodeId: string; container: string; name: string }) =>

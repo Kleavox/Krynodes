@@ -1,5 +1,14 @@
+import {
+  ACCOUNT,
+  argsMatch,
+  CREDENTIALS,
+  HASH,
+  HOSTNAME,
+  MAX_HOSTNAME,
+  TEAM,
+  UUID,
+} from "./args";
 import { dnsName } from "./network";
-import { argsMatch } from "./stacks";
 import { PROJECT_NAME, SERVICE_NAME } from "./targets";
 
 export const WEB_ACTIONS = ["open", "close"] as const;
@@ -10,9 +19,6 @@ export type WebMode = (typeof WEB_MODES)[number];
 const MAX_EMAILS = 16;
 const EMAIL = /^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,253}$/u;
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
-const ZONE =
-  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
-const TUNNEL = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 
 export function webEmails(text: string): string[] | null {
   const list = text.split(",").map((email) => email.trim().toLowerCase());
@@ -30,7 +36,7 @@ export function webHostname(
 ): string | null {
   const label = `${name.toLowerCase()}-${dnsName(server)}`;
   const host = `${label}.${zone}`;
-  return LABEL.test(label) && ZONE.test(zone) && host.length <= 253
+  return LABEL.test(label) && HOSTNAME.test(zone) && host.length <= MAX_HOSTNAME
     ? host
     : null;
 }
@@ -44,14 +50,14 @@ const OPEN = {
   project: pattern(PROJECT_NAME),
   service: pattern(SERVICE_NAME),
   port: (text: string) => webPort(text) !== null,
-  tunnel: pattern(TUNNEL),
-  account: pattern(/^[0-9a-f]{32}$/u),
-  credentials: pattern(/^[A-Za-z0-9_-]{1,4096}$/u),
+  tunnel: pattern(UUID),
+  account: pattern(ACCOUNT),
+  credentials: pattern(CREDENTIALS),
 };
 
 const ALLOW = {
-  team: pattern(/^[a-z0-9-]{1,63}$/u),
-  aud: pattern(/^[0-9a-f]{64}$/u),
+  team: pattern(TEAM),
+  aud: pattern(HASH),
   emails: (text: string) => webEmails(text)?.join(",") === text,
 };
 

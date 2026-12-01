@@ -29,7 +29,8 @@ const sealedKind = (request: ActionRequest) =>
 const carriesOutput = (request: ActionRequest) =>
   sealedKind(request) &&
   (request.action === "logs" ||
-    (request.kind === "stack" && request.action === "read"));
+    (request.kind === "stack" &&
+      (request.action === "read" || request.action === "measure")));
 
 const refusalOf = (request: ActionRequest) =>
   request.action === "logs"

@@ -7,9 +7,18 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 func Write(path string, data []byte, mode os.FileMode) error {
+	return write(path, data, mode, false)
+}
+
+func WriteSynced(path string, data []byte, mode os.FileMode) error {
+	return write(path, data, mode, true)
+}
+
+func write(path string, data []byte, mode os.FileMode, synced bool) error {
 	directory, name := filepath.Split(path)
 	root, err := os.OpenRoot(filepath.Clean(directory))
 	if err != nil {
@@ -29,6 +38,9 @@ func Write(path string, data []byte, mode os.FileMode) error {
 	if err == nil {
 		err = file.Chmod(mode)
 	}
+	if err == nil && synced {
+		err = file.Sync()
+	}
 	if closed := file.Close(); err == nil {
 		err = closed
 	}
@@ -37,6 +49,25 @@ func Write(path string, data []byte, mode os.FileMode) error {
 	}
 	if err != nil {
 		root.Remove(temporary)
+		return err
+	}
+	if !synced {
+		return nil
+	}
+	return SyncDir(filepath.Clean(directory))
+}
+
+func SyncDir(path string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	err = dir.Sync()
+	if closed := dir.Close(); err == nil {
+		err = closed
 	}
 	return err
 }

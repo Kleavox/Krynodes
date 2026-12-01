@@ -701,3 +701,77 @@ func TestKeepWithoutAddressesRemovesLeftContainers(t *testing.T) {
 		t.Fatalf("nothing to remove: %v", f.all())
 	}
 }
+
+func TestPutOpensASetAndDropClosesIt(t *testing.T) {
+	f := newFake()
+	e := testEnv(t, f)
+	third := "admin-server-1.example.test"
+	e.opened(t, third, openArgs("shop", "app", "everyone"))
+	f.reset()
+	plain := []byte(credentials(testTunnel, testSecret))
+	entries := map[string]Wanted{
+		blogHost: {Project: "blog", Service: "web", Port: 8080, Mode: "allow", Team: "example", Aud: testAud, Emails: []string{"owner@example.test", "second@example.test"}},
+		shopHost: {Project: "shop", Service: "app", Port: 3000, Mode: "everyone", Team: "example", Aud: testAud, Emails: []string{"ignored@example.test"}},
+	}
+	if err := e.Put(context.Background(), testTunnel, testAccount, plain, entries); err != nil {
+		t.Fatal(err)
+	}
+	if f.called("ingress validate") != 1 || f.called(tunnelRun(t, e)) != 1 {
+		t.Fatalf("one change applies the set:\n%s", strings.Join(f.all(), "\n"))
+	}
+	saved, err := load(filepath.Join(e.State, "web", stateFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	blog := address{Project: "blog", Service: "web", Container: "blog-web-1", Network: "blog_default", IP: "172.18.0.2", Port: 8080, Mode: "allow", Team: "example", Aud: testAud, Emails: []string{"owner@example.test", "second@example.test"}}
+	shop := address{Project: "shop", Service: "app", Container: "shop-app-1", Network: "shop_default", IP: "172.19.0.3", Port: 3000, Mode: "everyone"}
+	if len(saved.Addresses) != 3 || !same(saved.Addresses[blogHost], blog) || !same(saved.Addresses[shopHost], shop) {
+		t.Fatalf("addresses.json: %+v", saved.Addresses)
+	}
+	if got := e.Emails("blog"); len(got) != 1 || !slices.Equal(got[blogHost], blog.Emails) {
+		t.Fatalf("emails of blog: %v", got)
+	}
+	if got := e.Emails("shop"); len(got) != 0 {
+		t.Fatalf("an everyone address has emails: %v", got)
+	}
+	if got, want := e.Hosts("shop"), slices.Sorted(slices.Values([]string{third, shopHost})); !slices.Equal(got, want) {
+		t.Fatalf("hosts of shop: %v", got)
+	}
+	if got := e.Hosts("ghost"); len(got) != 0 {
+		t.Fatalf("hosts of a stack with none: %v", got)
+	}
+	f.reset()
+	if err := e.Drop(context.Background(), []string{blogHost, shopHost, "gone.example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	config := readFile(t, filepath.Join(e.live(), "config.yml"))
+	if strings.Contains(config, blogHost) || strings.Contains(config, shopHost) || !strings.Contains(config, third) || f.called("ingress validate") != 1 {
+		t.Fatalf("config.yml: %s\n%s", config, strings.Join(f.all(), "\n"))
+	}
+	f.reset()
+	if err := e.Drop(context.Background(), []string{third}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(e.State, "web")); !errors.Is(err, os.ErrNotExist) || f.called("docker network rm krynodes-edge") != 1 {
+		t.Fatalf("the last address left its state or network: %v\n%s", err, strings.Join(f.all(), "\n"))
+	}
+	if err := e.Drop(context.Background(), []string{third}); err != nil {
+		t.Fatalf("dropping what is gone: %v", err)
+	}
+}
+
+func TestPutRefusesTheWholeSetWhenOneEntryIsNotRunning(t *testing.T) {
+	f := newFake()
+	e := testEnv(t, f)
+	plain := []byte(credentials(testTunnel, testSecret))
+	err := e.Put(context.Background(), testTunnel, testAccount, plain, map[string]Wanted{
+		blogHost: {Project: "blog", Service: "web", Port: 8080, Mode: "everyone"},
+		shopHost: {Project: "blog", Service: "api", Port: 8080, Mode: "everyone"},
+	})
+	if err == nil || err.Error() != "api of blog is not running." || f.called("ingress validate") != 0 {
+		t.Fatalf("put: %v", err)
+	}
+	if err := e.Put(context.Background(), "00000000-0000-4000-8000-000000000000", testAccount, plain, map[string]Wanted{blogHost: {Project: "blog", Service: "web", Port: 8080, Mode: "everyone"}}); err == nil || err.Error() != "the credentials sent are for another tunnel." {
+		t.Fatalf("other tunnel: %v", err)
+	}
+}

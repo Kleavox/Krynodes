@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"runtime"
@@ -320,11 +321,12 @@ func TestRenderedRulesLoadIntoRealIptables(t *testing.T) {
 	m := liveMesh(t, s, liveOne)
 	document := wideDocument()
 	wants := map[int][]string{
-		4: {"-p icmp -m icmp --icmp-type 8 -j ACCEPT", "--ctorigdstport 8000:8100", "-m multiport --dports 22,80,443,8000:8100", "-A KRY-EXIT -s 10.88.37.9/32 -i kry0 -o eth0 -j ACCEPT", "-A KRY-IN -s 10.88.37.3/32 -j DROP"},
+		4: {"-p icmp -m icmp --icmp-type 8 -j ACCEPT", "--ctorigdstport 8000:8100", "-m multiport --dports 22,80,443,8000:8100", "-A KRY-EXIT -s 10.88.37.9/32 -i kry0 -o eth0 -j ACCEPT", "-A KRY-IN -s 10.88.37.3/32 -j DROP", "-A KRY-IN -s 10.88.37.2/32 -p tcp -m tcp --dport 20250 -j ACCEPT\n-A KRY-IN -j DROP\n"},
 		6: {"-p ipv6-icmp -m icmp6 --icmpv6-type 128 -j ACCEPT", "--ctorigdstport 8000:8100", "-A KRY-EXIT -s fd88:88::25:9/128 -i kry0 -o eth0 -j ACCEPT", "-A KRY-EDGE -d fd88:88::/64 -j DROP", "-A KRY-IN -s fd88:88::25:3/128 -j DROP"},
 	}
+	admit := network.Admit{From: netip.MustParseAddr("10.88.37.2"), Port: 20250}
 	for _, entry := range families {
-		body := network.RenderRules(document, liveOne, []string{"10.88.37.3"}, entry.family, "eth0")
+		body := network.RenderRules(document, liveOne, []string{"10.88.37.3"}, entry.family, "eth0", admit)
 		if err := m.restore(t.Context(), entry.restore, body); err != nil {
 			t.Fatalf("%s refused the body: %v\n%s", entry.restore, err, body)
 		}

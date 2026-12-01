@@ -1,0 +1,1941 @@
+{
+  "valid": [
+    {
+      "kind": "stack",
+      "action": "measure",
+      "args": {
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      }
+    },
+    {
+      "kind": "stack",
+      "action": "cancel",
+      "args": {
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      }
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      }
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.255.254",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      }
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      }
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      }
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "full",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      }
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "9b2d7c41-0a5e-4f68-b3d9-1e6a8c20f457",
+        "address": "10.88.0.1",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      }
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      }
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "admin-server-2.example.test|allow|app|8080|0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "team": "example"
+      }
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-,admin-server-2.example.test|allow|app|8080|0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "team": "example"
+      }
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "app0-server-2.example.test|everyone|web|80|-,app1-server-2.example.test|everyone|web|80|-,app2-server-2.example.test|everyone|web|80|-,app3-server-2.example.test|everyone|web|80|-,app4-server-2.example.test|everyone|web|80|-,app5-server-2.example.test|everyone|web|80|-,app6-server-2.example.test|everyone|web|80|-,app7-server-2.example.test|everyone|web|80|-,app8-server-2.example.test|everyone|web|80|-,app9-server-2.example.test|everyone|web|80|-,app10-server-2.example.test|everyone|web|80|-,app11-server-2.example.test|everyone|web|80|-,app12-server-2.example.test|everyone|web|80|-,app13-server-2.example.test|everyone|web|80|-,app14-server-2.example.test|everyone|web|80|-,app15-server-2.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      }
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "a.b|everyone|web.app_1|65535|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "kind": "stack",
+      "action": "measure",
+      "args": {
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI"
+      },
+      "why": "measure with a secret"
+    },
+    {
+      "kind": "stack",
+      "action": "measure",
+      "args": {
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13"
+      },
+      "why": "measure with a target"
+    },
+    {
+      "kind": "stack",
+      "action": "measure",
+      "args": {
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "path": "/"
+      },
+      "why": "measure with a path"
+    },
+    {
+      "kind": "stack",
+      "action": "measure",
+      "args": {},
+      "why": "measure without a key"
+    },
+    {
+      "kind": "stack",
+      "action": "cancel",
+      "args": {
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13"
+      },
+      "why": "cancel with a target"
+    },
+    {
+      "kind": "stack",
+      "action": "cancel",
+      "args": {
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13"
+      },
+      "why": "cancel with a source"
+    },
+    {
+      "kind": "stack",
+      "action": "cancel",
+      "args": {
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI"
+      },
+      "why": "cancel with a secret"
+    },
+    {
+      "kind": "stack",
+      "action": "cancel",
+      "args": {
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "path": "/"
+      },
+      "why": "cancel with a path"
+    },
+    {
+      "kind": "stack",
+      "action": "cancel",
+      "args": {},
+      "why": "cancel without a key"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "path": "/"
+      },
+      "why": "a path key on a move"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": 1,
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "a number instead of a string"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI"
+      },
+      "why": "a move without a key"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "a move without a target"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "a move without an address"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "a move without a secret"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13"
+      },
+      "why": "a move with a source"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "full"
+      },
+      "why": "a move with an access"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3F1C9A52-6E0B-4D7A-8C21-5B9D0E7A4F13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "an uppercase target"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a526e0b4d7a8c215b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "a target without dashes"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "server-2",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "a target that is no UUID"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.89.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "an address outside 10.88.0.0/16"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "192.168.1.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "a private address of another range"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "203.0.113.7",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "a public address"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.0",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "the network address"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.255",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "the broadcast address"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.01.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "an address with a leading zero"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2/16",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "an address with a prefix"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "fd88:88::2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "an IPv6 address"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "an empty address"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "an empty secret"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "a secret past 512"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2Vj+/==",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "a secret that is not b64url"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": null,
+      "why": "null arguments"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": [],
+      "why": "an array of arguments"
+    },
+    {
+      "kind": "stack",
+      "action": "move",
+      "args": "move",
+      "why": "a string of arguments"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "path": "/"
+      },
+      "why": "a path key on a receive"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "path": "/"
+      },
+      "why": "a path key on a receive with addresses"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": 80,
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "a number instead of a string"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "a receive without a key"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "a receive without a source"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "a receive without an address"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "a receive without a secret"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "a receive without an access"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "a receive without a compose digest"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "a receive without a network"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13"
+      },
+      "why": "a receive with a target"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.89.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "a source outside 10.88.0.0/16"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.256",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "an octet past 255"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3F1C9A52-6E0B-4D7A-8C21-5B9D0E7A4F13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "an uppercase source"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "root",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "an access that does not exist"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "Full",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "an uppercase access"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "an uppercase compose digest"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "a 63-character compose digest"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "a 65-character compose digest"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "g123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "a non-hex compose digest"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "c2VhbGVk",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "a sealed compose in place of its digest"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,80",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "the same port twice"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "0",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "port 0"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "65536",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "port 65536"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "a trailing comma in the network"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "web keys without addresses"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "team": "example"
+      },
+      "why": "a team without addresses"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-"
+      },
+      "why": "addresses without tunnel, account and credentials"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "addresses without a tunnel"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "addresses without an account"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+      },
+      "why": "addresses without credentials"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "admin-server-2.example.test|allow|app|8080|0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "an allow address without a team"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "team": "example"
+      },
+      "why": "a team with only everyone addresses"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "admin-server-2.example.test|allow|app|8080|0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "team": "Example"
+      },
+      "why": "an uppercase team"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "admin-server-2.example.test|allow|app|8080|0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "team": "ex.ample"
+      },
+      "why": "a team with a dot"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "admin-server-2.example.test|allow|app|8080|0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "team": ""
+      },
+      "why": "an empty team"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-",
+        "tunnel": "7D0E3B9A-52C1-4A86-9F34-6B1C8E5D2A70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "an uppercase tunnel"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a52c14a869f346b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "a tunnel without dashes"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "a 31-character account"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "A1B2C3D4E5F60718293A4B5C6D7E8F90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "an uppercase account"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": ""
+      },
+      "why": "empty credentials"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "why": "credentials past 4096"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2+/=="
+      },
+      "why": "credentials that are not b64url"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "an everyone entry with an aud"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "admin-server-2.example.test|allow|app|8080|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "team": "example"
+      },
+      "why": "an allow entry with no aud"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "ADMIN-SERVER-2.EXAMPLE.TEST|ALLOW|APP|8080|0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "team": "example"
+      },
+      "why": "an uppercase entry"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "admin-server-2.example.test|allow|app|8080|0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "team": "example"
+      },
+      "why": "an uppercase aud"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "admin-server-2.example.test|allow|app|8080|123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "team": "example"
+      },
+      "why": "a 63-character aud"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "app0-server-2.example.test|everyone|web|80|-,app1-server-2.example.test|everyone|web|80|-,app2-server-2.example.test|everyone|web|80|-,app3-server-2.example.test|everyone|web|80|-,app4-server-2.example.test|everyone|web|80|-,app5-server-2.example.test|everyone|web|80|-,app6-server-2.example.test|everyone|web|80|-,app7-server-2.example.test|everyone|web|80|-,app8-server-2.example.test|everyone|web|80|-,app9-server-2.example.test|everyone|web|80|-,app10-server-2.example.test|everyone|web|80|-,app11-server-2.example.test|everyone|web|80|-,app12-server-2.example.test|everyone|web|80|-,app13-server-2.example.test|everyone|web|80|-,app14-server-2.example.test|everyone|web|80|-,app15-server-2.example.test|everyone|web|80|-,app16-server-2.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "17 entries"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-,blog-server-2.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "a duplicate hostname"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-,blog-server-2.example.test|allow|app|81|0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0",
+        "team": "example"
+      },
+      "why": "a duplicate hostname in another mode"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "empty addresses"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-,",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "a trailing comma in the addresses"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": ",blog-server-2.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "a leading comma in the addresses"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-, wiki-server-2.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "a space after the comma"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "an entry of four fields"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog-server-2.example.test|everyone|web|80|-|extra",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "an entry of six fields"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "Blog-server-2.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "an uppercase hostname"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "a hostname of one label"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "-blog.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "a hostname that starts with a dash"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog..example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "an empty label"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog.example.test.|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "a hostname with a trailing dot"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "bl_og.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "a hostname with an underscore"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.test|everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "a label of 64 characters"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog.example.test|public|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "a mode that does not exist"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog.example.test|Everyone|web|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "an uppercase mode"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog.example.test|everyone||80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "an empty service"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog.example.test|everyone|web app|80|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "a service with a space"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog.example.test|everyone|web|0|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "an entry on port 0"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog.example.test|everyone|web|65536|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "an entry on port 65536"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog.example.test|everyone|web|080|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "an entry on a port with a leading zero"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog.example.test|everyone|web|80a|-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "an entry on a port with a letter"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+        "addresses": "blog.example.test|everyone|web||-",
+        "tunnel": "7d0e3b9a-52c1-4a86-9f34-6b1c8e5d2a70",
+        "account": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "credentials": "eyJ2IjoxLCJlcGsiOiJCRHV4IiwiaXYiOiJBQUFBIiwiY3QiOiJBQUFBIn0"
+      },
+      "why": "an entry with an empty port"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": null,
+      "why": "null arguments"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": [],
+      "why": "an array of arguments"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": "receive",
+      "why": "a string of arguments"
+    },
+    {
+      "kind": "stack",
+      "action": "transfer",
+      "args": {
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "an action that does not exist"
+    },
+    {
+      "kind": "stack",
+      "action": "Move",
+      "args": {
+        "target": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0"
+      },
+      "why": "an uppercase action"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443"
+      },
+      "why": "a receive without an images digest"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5F2B0C1E9D8A7B6C5D4E3F2A1B0C9D8E7F6A5B4C3D2E1F0A9B8C7D6E5F4A3B2C"
+      },
+      "why": "an uppercase images digest"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "a 63-character images digest"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c0"
+      },
+      "why": "a 65-character images digest"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": "gf2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c"
+      },
+      "why": "an images digest that is not hex"
+    },
+    {
+      "kind": "stack",
+      "action": "receive",
+      "args": {
+        "source": "3f1c9a52-6e0b-4d7a-8c21-5b9d0e7a4f13",
+        "address": "10.88.0.2",
+        "secret": "c2VjcmV0LXNlYWxlZC1mb3ItdGhlLXRhcmdldC1zZXJ2ZXI",
+        "to": "BDUe2MLvUAwRfQ6WhyoZqtikCkAo-De8h6XhMqNvPuK67RgByrxru8NaYiQQoEG-KoLZSIqpzeJfp2dcBEIGRG0",
+        "access": "contained",
+        "compose": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "network": "80,443",
+        "images": ""
+      },
+      "why": "an empty images digest"
+    }
+  ]
+}

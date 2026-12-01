@@ -28,6 +28,11 @@ var (
 	}
 )
 
+type Admit struct {
+	From netip.Addr
+	Port int
+}
+
 type Grant struct {
 	Source   string
 	Source6  string
@@ -159,7 +164,7 @@ func host(address string, family int) string {
 	return address + "/32"
 }
 
-func RenderRules(document Document, self string, dropped []string, family int, uplink string) string {
+func RenderRules(document Document, self string, dropped []string, family int, uplink string, admits ...Admit) string {
 	icmp, mask, network := "-s "+pool.String()+" -p icmp --icmp-type echo-request", "/32", pool.String()
 	if family == 6 {
 		icmp, mask, network = "-s "+pool6+" -p ipv6-icmp --icmpv6-type echo-request", "/128", pool6
@@ -207,6 +212,11 @@ func RenderRules(document Document, self string, dropped []string, family int, u
 		}
 		for _, port := range grant.Ports {
 			forward = append(forward, fmt.Sprintf("%s -p %s -m conntrack --ctstate DNAT --ctorigdstport %s -j RETURN", source, grant.Protocol, port))
+		}
+	}
+	for _, admit := range admits {
+		if family == 4 && admit.From.Is4() && admit.Port > 0 && admit.Port < 65536 {
+			in = append(in, fmt.Sprintf("-s %s/32 -p tcp --dport %d -j ACCEPT", admit.From, admit.Port))
 		}
 	}
 	var body strings.Builder

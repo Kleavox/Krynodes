@@ -249,7 +249,7 @@ func Uninstall(ctx context.Context, host platform.Env, state string, deleteApps 
 				err = e.wipe(ctx, name)
 			}
 		} else {
-			err = move(e.folder(name), filepath.Join(keepIn, name))
+			err = relocate(e.folder(name), filepath.Join(keepIn, name))
 		}
 		switch {
 		case err != nil:
@@ -278,7 +278,7 @@ func Uninstall(ctx context.Context, host platform.Env, state string, deleteApps 
 	return said, problems, stayed
 }
 
-func move(from, to string) error {
+func relocate(from, to string) error {
 	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
 		return err
 	}

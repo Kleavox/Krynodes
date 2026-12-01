@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -314,15 +315,99 @@ func (one argsEntry) read() (map[string]string, bool) {
 
 func argsFixture(t *testing.T) (valid, invalid []argsEntry) {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "packages", "protocol", "src", "fixtures", "stack-args.json"))
-	if err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"stack-args.json", "move-args.json"} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "packages", "protocol", "src", "fixtures", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fixture struct{ Valid, Invalid []argsEntry }
+		if err := json.Unmarshal(raw, &fixture); err != nil {
+			t.Fatal(err)
+		}
+		valid, invalid = append(valid, fixture.Valid...), append(invalid, fixture.Invalid...)
 	}
-	var fixture struct{ Valid, Invalid []argsEntry }
-	if err := json.Unmarshal(raw, &fixture); err != nil {
-		t.Fatal(err)
+	return valid, invalid
+}
+
+func TestTheGuardAppliesTheMoveRules(t *testing.T) {
+	valid, invalid := argsFixture(t)
+	e := testEnv(t, newFake())
+	reached := 0
+	guard := e.guarded(func(context.Context, trust.Command, func(string)) (string, error) {
+		reached++
+		return "", nil
+	})
+	moving := []string{"measure", "move", "receive", "cancel"}
+	run := func(one argsEntry) (map[string]string, error) {
+		args, ok := one.read()
+		if !ok {
+			return nil, nil
+		}
+		_, err := guard(context.Background(), bare(one.Kind, "web", one.Action, args), func(string) {})
+		return args, err
 	}
-	return fixture.Valid, fixture.Invalid
+	accepted := 0
+	for _, one := range valid {
+		if !slices.Contains(moving, one.Action) || one.Kind != "stack" {
+			continue
+		}
+		if _, err := run(one); err != nil {
+			t.Errorf("the guard refused the valid %s %s: %v", one.Action, one.Args, err)
+		}
+		accepted++
+	}
+	if reached != accepted || accepted < len(moving) {
+		t.Fatalf("%d valid commands reached the handler of %d", reached, accepted)
+	}
+	for _, one := range invalid {
+		if !slices.Contains(moving, one.Action) || one.Kind != "stack" {
+			continue
+		}
+		before := reached
+		args, err := run(one)
+		if args != nil && (err == nil || reached != before || !strings.Contains(err.Error(), "arguments this server does not take")) {
+			t.Errorf("the guard let through %s: %v", one.Why, err)
+		}
+	}
+}
+
+func TestMoveAddressesAreRead(t *testing.T) {
+	hash := strings.Repeat("ab", 32)
+	one, ok := parseMoveAddresses("blog-server-1.example.test|everyone|web|80|-")
+	if !ok || len(one) != 1 || one[0] != (moveAddress{Hostname: "blog-server-1.example.test", Mode: "everyone", Service: "web", Port: 80, Aud: "-"}) {
+		t.Fatalf("one entry: %+v %v", one, ok)
+	}
+	two, ok := parseMoveAddresses("a.example.test|everyone|web|80|-,b.example.test|allow|app.1|65535|" + hash)
+	if !ok || len(two) != 2 || two[1] != (moveAddress{Hostname: "b.example.test", Mode: "allow", Service: "app.1", Port: 65535, Aud: hash}) {
+		t.Fatalf("two entries: %+v %v", two, ok)
+	}
+	entry := func(n int) string { return "a" + strconv.Itoa(n) + ".example.test|everyone|web|80|-" }
+	list := func(count int) string {
+		var entries []string
+		for n := range count {
+			entries = append(entries, entry(n))
+		}
+		return strings.Join(entries, ",")
+	}
+	if got, ok := parseMoveAddresses(list(16)); !ok || len(got) != 16 {
+		t.Fatalf("16 entries: %d %v", len(got), ok)
+	}
+	for name, text := range map[string]string{
+		"17 entries":       list(17),
+		"empty":            "",
+		"a duplicate":      entry(1) + "," + entry(1),
+		"everyone and aud": "a.example.test|everyone|web|80|" + hash,
+		"allow and dash":   "a.example.test|allow|web|80|-",
+		"a long host":      strings.Repeat("a", 64) + ".example.test|everyone|web|80|-",
+		"a trailing comma": entry(1) + ",",
+		"port 0":           "a.example.test|everyone|web|0|-",
+		"port 65536":       "a.example.test|everyone|web|65536|-",
+		"an extra field":   entry(1) + "|x",
+	} {
+		if got, ok := parseMoveAddresses(text); ok || got != nil {
+			t.Errorf("accepted %s: %+v", name, got)
+		}
+	}
 }
 
 func TestArgsMatchTheSharedFixture(t *testing.T) {

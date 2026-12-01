@@ -574,3 +574,16 @@ func TestUninstallKeepsTheBinaryWhileDockerStillWaitsForIt(t *testing.T) {
 		}
 	}
 }
+
+func TestResumeSendsOnlyMovesToTheStacks(t *testing.T) {
+	route := resume(
+		func(context.Context, trust.Command) (string, error) { return "stacks", nil },
+		func(context.Context, trust.Command) (string, error) { return "daemon", nil })
+	for _, c := range []struct {
+		kind, action, want string
+	}{{"stack", "move", "stacks"}, {"stack", "receive", "stacks"}, {"stack", "cancel", "daemon"}, {"stack", "up", "daemon"}, {"agent", "update", "daemon"}} {
+		if got, _ := route(context.Background(), trust.Command{Kind: c.kind, Action: c.action}); got != c.want {
+			t.Errorf("%s/%s went to %s", c.kind, c.action, got)
+		}
+	}
+}

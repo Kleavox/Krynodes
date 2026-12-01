@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ActionDialog } from "@/features/actions/action-dialog";
-import { useRefreshStacks } from "@/lib/api";
+import { useRefreshStacks, useRunningMoves } from "@/lib/api";
 import { stackLine } from "@/lib/stacks";
 import { cn } from "@/lib/utils";
 import { useWeb, type WebAddress } from "@/lib/web";
@@ -104,6 +104,7 @@ export function StackSection({
   servers: StackNode[];
 }) {
   const addresses = useWeb().data?.addresses ?? [];
+  const moves = useRunningMoves().data ?? [];
   return (
     <section
       aria-label={entry.name}
@@ -163,6 +164,11 @@ export function StackSection({
                   node={node}
                   servers={servers}
                   addresses={own}
+                  moving={moves.find(
+                    (one) =>
+                      one.source === entry.nodeId &&
+                      one.project === stack.project,
+                  )}
                 />
               </li>
             );

@@ -3,6 +3,7 @@ package safefile
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -40,5 +41,32 @@ func TestReadRefusesALinkAndStopsAtTheLimit(t *testing.T) {
 	}
 	if _, err := Read(filepath.Join(dir, "link"), 6); err == nil {
 		t.Fatal("a link was read")
+	}
+}
+
+func TestSyncDirSyncsADirectoryAndRefusesAMissingOne(t *testing.T) {
+	dir := t.TempDir()
+	if err := SyncDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := SyncDir(filepath.Join(dir, "missing")); err == nil {
+			t.Fatal("a missing directory was synced")
+		}
+	}
+}
+
+func TestWriteSyncedWritesThePhaseInPlace(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "c-1.json")
+	for _, body := range []string{`{"phase":"copying"}`, `{"phase":"stopping"}`} {
+		if err := WriteSynced(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != body {
+			t.Fatalf("got %q %v", got, err)
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".*.tmp")); len(left) != 0 {
+		t.Fatalf("temporary files left: %v", left)
 	}
 }

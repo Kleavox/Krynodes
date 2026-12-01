@@ -3,6 +3,7 @@ package network
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"reflect"
 	"slices"
 	"strings"
@@ -402,4 +403,45 @@ func TestTheExitChainIsUnchanged(t *testing.T) {
 func edgeLines(family int) []string {
 	pool := map[int]string{4: "10.88.0.0/16", 6: "fd88:88::/64"}[family]
 	return []string{"-A KRY-EDGE -i kry0 -j RETURN", "-A KRY-EDGE -i lo -j RETURN", "-A KRY-EDGE -i docker0 -j RETURN", "-A KRY-EDGE -i br-+ -j RETURN", "-A KRY-EDGE -d " + pool + " -j DROP"}
+}
+
+func inLines(body string) []string {
+	var found []string
+	for _, line := range lines(body) {
+		if strings.HasPrefix(line, "-A "+InChain+" ") {
+			found = append(found, line)
+		}
+	}
+	return found
+}
+
+func TestAnAdmitSitsRightBeforeTheFinalDrop(t *testing.T) {
+	document := ruleDocument(everyPort(laptops, servers))
+	plain := []string{
+		"-A KRY-IN -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+		"-A KRY-IN -s 10.88.0.5/32 -j DROP",
+		"-A KRY-IN -s 10.88.0.0/16 -p icmp --icmp-type echo-request -j ACCEPT",
+		"-A KRY-IN -s 10.88.0.9/32 -j ACCEPT",
+		"-A KRY-IN -j DROP",
+	}
+	without := RenderRules(document, nodeA, []string{"10.88.0.5"}, 4, "")
+	if got := inLines(without); !slices.Equal(got, plain) {
+		t.Fatalf("KRY-IN without admits %q", got)
+	}
+	admit := Admit{From: netip.MustParseAddr("10.88.0.2"), Port: 20250}
+	with := RenderRules(document, nodeA, []string{"10.88.0.5"}, 4, "", admit)
+	want := slices.Insert(slices.Clone(plain), len(plain)-1, "-A KRY-IN -s 10.88.0.2/32 -p tcp --dport 20250 -j ACCEPT")
+	if got := inLines(with); !slices.Equal(got, want) {
+		t.Fatalf("KRY-IN with an admit %q", got)
+	}
+	if strings.Replace(with, "-A KRY-IN -s 10.88.0.2/32 -p tcp --dport 20250 -j ACCEPT\n", "", 1) != without {
+		t.Fatal("an admit changed more than its own line")
+	}
+	if got := RenderRules(document, nodeA, nil, 6, "", admit); got != RenderRules(document, nodeA, nil, 6, "") {
+		t.Fatalf("an admit reached IPv6\n%s", got)
+	}
+	six := Admit{From: netip.MustParseAddr("fd88:88::2"), Port: 20250}
+	if got := RenderRules(document, nodeA, nil, 4, "", six); got != RenderRules(document, nodeA, nil, 4, "") {
+		t.Fatalf("an IPv6 admit rendered\n%s", got)
+	}
 }

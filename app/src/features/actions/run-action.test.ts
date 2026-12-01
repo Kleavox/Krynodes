@@ -695,6 +695,35 @@ describe("opening sealed output", () => {
     expect(stackArgsValid("stack", "read", args)).toBe(true);
   });
 
+  it("a measure signs its own key and gets the opened answer", async () => {
+    authenticator();
+    const calls = api(async (call) =>
+      call.method === "POST"
+        ? {
+            status: 201,
+            body: row(String(call.body!.id), {
+              kind: "stack",
+              action: "measure",
+              status: "done",
+              output: await sealFromNode(
+                pinned.key,
+                commandOf(call).args!.to!,
+                '{"bytes":1}',
+              ),
+            }),
+          }
+        : { status: 200, body: [] },
+    );
+    const result = await run({
+      kind: "stack",
+      action: "measure",
+      name: "web",
+      title: "Measure web",
+    });
+    expect(result.output).toBe('{"bytes":1}');
+    expect(Object.keys(commandOf(calls[0]!).args!)).toEqual(["to"]);
+  });
+
   it("a sealed output that does not open shows an error, not empty text", async () => {
     authenticator();
     const stranger = await oneTimeKey();
@@ -813,7 +842,11 @@ describe("opening sealed output", () => {
     const seen = new Set<string>();
     for (const kind of ["stack", "container"] as const) {
       for (const action of STACK_ACTIONS[kind]) {
-        if (["create", "edit", "logs", "read"].includes(action)) continue;
+        if (
+          ["create", "edit", "logs", "read", "move", "receive"].includes(action)
+        ) {
+          continue;
+        }
         const calls = sealedAnswer(() => Promise.resolve(null), "failed", {
           kind,
           action,
@@ -833,7 +866,7 @@ describe("opening sealed output", () => {
         seen.add(args.to!);
       }
     }
-    expect(seen.size).toBe(12);
+    expect(seen.size).toBe(14);
   });
 
   it("every stack verb refuses before signing on a node outside the private network", async () => {
@@ -852,7 +885,7 @@ describe("opening sealed output", () => {
     const wording = (kind: string, action: string) =>
       action === "logs"
         ? "its logs cannot be checked"
-        : kind === "stack" && action === "read"
+        : kind === "stack" && (action === "read" || action === "measure")
           ? "its compose file cannot be checked"
           : "its stacks cannot be changed";
     let refused = 0;
@@ -867,7 +900,7 @@ describe("opening sealed output", () => {
         refused += 1;
       }
     }
-    expect(refused).toBe(17);
+    expect(refused).toBe(21);
     expect(get).not.toHaveBeenCalled();
     expect(calls).toEqual([]);
   });
