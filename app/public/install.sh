@@ -46,7 +46,14 @@ main() {
       exit 1
       ;;
   esac
-  base="${KRY_DOWNLOAD_BASE:-https://github.com/Kleavox/Krynodes/releases/latest/download}"
+  version="${KRY_VERSION:-}"
+  case "$version" in
+    "" | *[!0-9.]*)
+      echo "Run the install command your dashboard gives: it names the agent version." >&2
+      exit 1
+      ;;
+  esac
+  base="${KRY_DOWNLOAD_BASE:-https://github.com/Kleavox/Krynodes/releases/download/agent-v$version}"
   bin="${KRY_BIN:-/usr/local/bin/kry}"
   config="${KRY_CONFIG:-/etc/kry/config.json}"
   release_key="-----BEGIN PUBLIC KEY-----
@@ -65,8 +72,8 @@ MCowBQYDK2VwAyEADLGUbsAkMk1uQY9fs9DNkQYPcMsJ3VyZTRLx2tRzzLg=
   fi
 
   case "$(uname -s)-$(uname -m)" in
-    Linux-x86_64) artifact="krynodes-linux-amd64" ;;
-    Linux-aarch64 | Linux-arm64) artifact="krynodes-linux-arm64" ;;
+    Linux-x86_64) artifact="krynodes-$version-linux-amd64" ;;
+    Linux-aarch64 | Linux-arm64) artifact="krynodes-$version-linux-arm64" ;;
     *)
       echo "Unsupported platform: $(uname -s) $(uname -m)" >&2
       exit 1

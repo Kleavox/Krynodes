@@ -465,14 +465,21 @@ describe("the Network page's changes", () => {
       expiresAt: "2026-11-22T11:00:00Z",
       origin: "https://kry.example.test",
       endpoint: "https://kry.example.test",
-      download: "https://example.test/agent-v0.7.92/krynodes-windows-amd64.exe",
+      download:
+        "https://example.test/agent-v0.7.92/krynodes-0.7.92-windows-amd64.exe",
     };
     expect(laptopInstall(code)).toBe(
-      '& "$HOME\\Downloads\\krynodes-windows-amd64.exe" install --code code-1 --origin https://kry.example.test | Out-Host',
+      '& "$HOME\\Downloads\\krynodes-0.7.92-windows-amd64.exe" install --code code-1 --origin https://kry.example.test | Out-Host',
     );
     expect(
       laptopInstall({ ...code, endpoint: "https://agent.example.test" }),
     ).toContain("--endpoint https://agent.example.test");
+    expect(() =>
+      laptopInstall({
+        ...code,
+        download: 'https://example.test/x" ; Remove-Item C:\\ ; ".exe',
+      }),
+    ).toThrow("is not a Krynodes laptop file.");
   });
 
   it("a link test reads as plain lines, with -- for what was not measured", () => {

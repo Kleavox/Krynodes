@@ -18,7 +18,7 @@ const (
 //go:embed all:files
 var files embed.FS
 
-var ErrNoWintun = errors.New("this build carries no wintun.dll; download krynodes-windows-amd64.exe from the release")
+var ErrNoWintun = errors.New("this build carries no wintun.dll; download the Windows agent from the release")
 
 func Missing() error {
 	return missing(files)

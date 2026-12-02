@@ -143,8 +143,9 @@ describe("the installer", () => {
     expect(text.startsWith("#!/bin/sh\nset -eu\n")).toBe(true);
     expect(text).not.toContain('main "$@"');
     const tail = text.slice(text.lastIndexOf("\nKRY_DOWNLOAD_BASE="));
-    const [pin, run] = tail.trim().split("\n");
+    const [pin, version, run] = tail.trim().split("\n");
     expect(pin).toBe(`KRY_DOWNLOAD_BASE='${PIN}'`);
+    expect(version).toBe("KRY_VERSION='0.7.90'");
     expect(run).toBe(
       `main --endpoint ${AGENT} --token ${"tok-".padEnd(43, "x")} --origin ${ORIGIN} --trust d1.-7.pk1,d2.-7.pk2`,
     );

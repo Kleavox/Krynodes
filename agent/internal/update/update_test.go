@@ -92,7 +92,7 @@ type harness struct {
 	said     string
 }
 
-const asset = "/agent-v0.5.2/krynodes-linux-amd64"
+const asset = "/agent-v0.5.2/krynodes-0.5.2-linux-amd64"
 
 func newHarness(t *testing.T, public ed25519.PublicKey, published release) *harness {
 	t.Helper()

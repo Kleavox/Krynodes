@@ -32,10 +32,10 @@ func newRelease(t *testing.T, current, latest string) *releaseFixture {
 	}
 	binary := []byte("agent " + latest)
 	sum := sha256.Sum256(binary)
-	url := ReleaseURL(latest, releaseFile)
+	url := ReleaseURL(latest, releaseFile(latest))
 	fixture := &releaseFixture{files: map[string][]byte{
 		url:             binary,
-		url + ".sha256": []byte(hex.EncodeToString(sum[:]) + "  " + releaseFile + "\n"),
+		url + ".sha256": []byte(hex.EncodeToString(sum[:]) + "  " + releaseFile(latest) + "\n"),
 		url + ".sig":    ed25519.Sign(private, binary),
 	}}
 	fixture.release = Release{
@@ -76,7 +76,7 @@ func (f *releaseFixture) untouched(t *testing.T) {
 
 func TestUpdateRefusesAFileWithoutTheReleaseSignature(t *testing.T) {
 	fixture := newRelease(t, "0.7.24", "0.7.25")
-	delete(fixture.files, ReleaseURL("0.7.25", releaseFile)+".sig")
+	delete(fixture.files, ReleaseURL("0.7.25", releaseFile("0.7.25"))+".sig")
 	if _, err := fixture.release.Update(context.Background()); err == nil || !strings.Contains(err.Error(), "no release signature") {
 		t.Fatalf("Update = %v, want a refusal for the missing signature", err)
 	}
@@ -87,7 +87,7 @@ func TestUpdateRefusesAFileWithoutTheReleaseSignature(t *testing.T) {
 }
 
 func TestUpdateRefusesAWrongSignatureAndAWrongChecksum(t *testing.T) {
-	url := ReleaseURL("0.7.25", releaseFile)
+	url := ReleaseURL("0.7.25", releaseFile("0.7.25"))
 	_, stranger, _ := ed25519.GenerateKey(nil)
 	for name, spoil := range map[string]func(map[string][]byte){
 		"another key signed it": func(files map[string][]byte) { files[url+".sig"] = ed25519.Sign(stranger, files[url]) },

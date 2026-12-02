@@ -14,12 +14,12 @@ describe("adding a laptop", () => {
           origin: "https://kry.example.test",
           endpoint: "https://kry.example.test",
           download:
-            "https://example.test/releases/download/agent-v0.7.92/krynodes-windows-amd64.exe",
+            "https://example.test/releases/download/agent-v0.7.92/krynodes-0.7.92-windows-amd64.exe",
         }}
       />,
     );
     expect(html).toContain(
-      'href="https://example.test/releases/download/agent-v0.7.92/krynodes-windows-amd64.exe"',
+      'href="https://example.test/releases/download/agent-v0.7.92/krynodes-0.7.92-windows-amd64.exe"',
     );
     expect(html).toContain("install --code code-1");
     expect(html).toContain("Copy Command");

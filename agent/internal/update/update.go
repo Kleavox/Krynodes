@@ -158,7 +158,7 @@ func withDefaults(options Options) Options {
 
 func (o Options) apply(target string) error {
 	deadline := time.Now().Add(o.Budget)
-	url := fmt.Sprintf("%s/agent-v%s/krynodes-linux-%s", strings.TrimRight(o.Base, "/"), target, o.Arch)
+	url := fmt.Sprintf("%s/agent-v%s/krynodes-%s-linux-%s", strings.TrimRight(o.Base, "/"), target, target, o.Arch)
 	o.clearDownloads(target)
 	binary, err := o.binary(url, target, deadline)
 	if err != nil {

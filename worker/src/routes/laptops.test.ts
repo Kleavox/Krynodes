@@ -70,7 +70,7 @@ describe("POST /api/laptops", () => {
       origin: ORIGIN,
       endpoint: AGENT,
       download:
-        "https://github.com/Kleavox/Krynodes/releases/download/agent-v0.7.94/krynodes-windows-amd64.exe",
+        "https://github.com/Kleavox/Krynodes/releases/download/agent-v0.7.94/krynodes-0.7.94-windows-amd64.exe",
     });
     expect(Date.parse(body.expiresAt!) - before).toBeGreaterThan(599_000);
     expect(Date.parse(body.expiresAt!) - before).toBeLessThan(601_000);

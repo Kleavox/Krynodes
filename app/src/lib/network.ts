@@ -268,10 +268,16 @@ export function withDns(
   return settle(next);
 }
 
+const LAPTOP_FILE = /^krynodes-\d+\.\d+\.\d+-windows-amd64\.exe$/u;
+
 export function laptopInstall(code: LaptopCode): string {
+  const file = code.download.slice(code.download.lastIndexOf("/") + 1);
+  if (!LAPTOP_FILE.test(file)) {
+    throw new Error(`${file} is not a Krynodes laptop file.`);
+  }
   const args = ["install", "--code", code.code, "--origin", code.origin];
   if (code.endpoint !== code.origin) args.push("--endpoint", code.endpoint);
-  return `& "$HOME\\Downloads\\krynodes-windows-amd64.exe" ${args.join(" ")} | Out-Host`;
+  return `& "$HOME\\Downloads\\${file}" ${args.join(" ")} | Out-Host`;
 }
 
 export function testLines(

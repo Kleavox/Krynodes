@@ -180,7 +180,7 @@ export function registerEnrollmentRoutes(app: KrynodesApp): void {
     const pinned = `${DOWNLOADS}/agent-v${version}`;
     if (
       !TAIL.test(text) ||
-      ![pinned, ...args].every((value) => SHELL_SAFE.test(value))
+      ![pinned, version, ...args].every((value) => SHELL_SAFE.test(value))
     ) {
       console.error("[kry] the installer cannot be served");
       return script(
@@ -193,7 +193,8 @@ export function registerEnrollmentRoutes(app: KrynodesApp): void {
     return script(
       text.replace(
         TAIL,
-        () => `\nKRY_DOWNLOAD_BASE='${pinned}'\nmain ${args.join(" ")}\n`,
+        () =>
+          `\nKRY_DOWNLOAD_BASE='${pinned}'\nKRY_VERSION='${version}'\nmain ${args.join(" ")}\n`,
       ),
     );
   });

@@ -90,13 +90,17 @@ func runScript(t *testing.T, script string, args ...string) (string, string, err
 	if config == "" {
 		config = filepath.Join(dir, "config.json")
 	}
-	command.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "LOG="+log, "KRY_BIN="+filepath.Join(bin, "kry"), "KRY_CONFIG="+config)
+	version, set := os.LookupEnv("KRY_VERSION")
+	if !set {
+		version = "0.7.98"
+	}
+	command.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "LOG="+log, "KRY_BIN="+filepath.Join(bin, "kry"), "KRY_CONFIG="+config, "KRY_VERSION="+version)
 	output, err := command.CombinedOutput()
 	recorded, _ := os.ReadFile(log)
 	return strings.ReplaceAll(string(recorded), bin+"/", ""), string(output), err
 }
 
-const wantLog = "install -m 0755 TMP/krynodes-linux-amd64 kry\n" +
+const wantLog = "install -m 0755 TMP/krynodes-0.7.98-linux-amd64 kry\n" +
 	"kry enroll --endpoint https://kry.example --token token-1 --origin https://dash.example --trust " + trustTokens + "\n" +
 	"kry install-service\n" +
 	"kry version\n" +
@@ -145,6 +149,16 @@ func TestAFailedEnrollmentStartsNothing(t *testing.T) {
 	log, output, err := runInstaller(t, strings.Fields(installArgs)...)
 	if err == nil || strings.Contains(log, "install-service") {
 		t.Fatalf("%v\nlog\n%s\noutput\n%s", err, log, output)
+	}
+}
+
+func TestTheInstallerWithoutAVersionInstallsNothing(t *testing.T) {
+	for _, version := range []string{"", "0.7.98;x"} {
+		t.Setenv("KRY_VERSION", version)
+		log, output, err := runInstaller(t, strings.Fields(installArgs)...)
+		if err == nil || log != "" || !strings.Contains(output, "it names the agent version") {
+			t.Fatalf("%q: %v\nlog\n%s\noutput\n%s", version, err, log, output)
+		}
 	}
 }
 

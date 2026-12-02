@@ -25,7 +25,7 @@ export function registerLaptopRoutes(app: KrynodesApp): void {
         expiresAt: created.expiresAt,
         origin: context.env.PUBLIC_ORIGIN,
         endpoint: agentOrigin(context.env),
-        download: `${DOWNLOADS}/agent-v${version}/krynodes-windows-amd64.exe`,
+        download: `${DOWNLOADS}/agent-v${version}/krynodes-${version}-windows-amd64.exe`,
       },
       201,
     );
