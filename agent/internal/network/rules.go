@@ -22,6 +22,7 @@ const (
 var (
 	uplinkName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
 	edgeInside = []string{Interface, "lo", "docker0", "br-+"}
+	contained  = "krc+"
 	private    = map[int][]string{
 		4: {"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", "0.0.0.0/8"},
 		6: {"fc00::/7", "fe80::/10"},
@@ -173,7 +174,7 @@ func RenderRules(document Document, self string, dropped []string, family int, u
 	for _, inside := range edgeInside {
 		edge = append(edge, "-A "+EdgeChain+" -i "+inside+" -j RETURN")
 	}
-	edge = append(edge, "-A "+EdgeChain+" -d "+network+" -j DROP")
+	edge = append(edge, "-A "+EdgeChain+" -i "+contained+" -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN", "-A "+EdgeChain+" -d "+network+" -j DROP")
 	if uplinkName.MatchString(uplink) {
 		if me, ok := memberOf(document, self); ok {
 			exit, _ = Exit(me, document.Members, uplink, family)

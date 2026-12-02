@@ -247,8 +247,11 @@ export const consumerLine = (
   consumer: Moved["consumers"][number],
   before: string,
   after: string,
+  source: string,
 ) =>
-  `${consumer.from} may still use ${before}:${consumer.port} in its settings; change it to ${after}.`;
+  consumer.from === source
+    ? `Other stacks on ${source} may still use 127.0.0.1:${consumer.port} or ${before}:${consumer.port}; change them to ${after}.`
+    : `${consumer.from} may still use ${before}:${consumer.port} in its settings; change it to ${after}.`;
 
 export const fullLine = (stack: string, target: string) =>
   `${stack} runs with Full access: its containers can do anything as root on ${target}.`;

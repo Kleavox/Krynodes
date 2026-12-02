@@ -402,7 +402,7 @@ func TestTheExitChainIsUnchanged(t *testing.T) {
 
 func edgeLines(family int) []string {
 	pool := map[int]string{4: "10.88.0.0/16", 6: "fd88:88::/64"}[family]
-	return []string{"-A KRY-EDGE -i kry0 -j RETURN", "-A KRY-EDGE -i lo -j RETURN", "-A KRY-EDGE -i docker0 -j RETURN", "-A KRY-EDGE -i br-+ -j RETURN", "-A KRY-EDGE -d " + pool + " -j DROP"}
+	return []string{"-A KRY-EDGE -i kry0 -j RETURN", "-A KRY-EDGE -i lo -j RETURN", "-A KRY-EDGE -i docker0 -j RETURN", "-A KRY-EDGE -i br-+ -j RETURN", "-A KRY-EDGE -i krc+ -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN", "-A KRY-EDGE -d " + pool + " -j DROP"}
 }
 
 func inLines(body string) []string {
@@ -443,5 +443,15 @@ func TestAnAdmitSitsRightBeforeTheFinalDrop(t *testing.T) {
 	six := Admit{From: netip.MustParseAddr("fd88:88::2"), Port: 20250}
 	if got := RenderRules(document, nodeA, nil, 4, "", six); got != RenderRules(document, nodeA, nil, 4, "") {
 		t.Fatalf("an IPv6 admit rendered\n%s", got)
+	}
+}
+
+func TestTheEdgeLetsOnlyRepliesFromContainedStacksReachThePool(t *testing.T) {
+	document := Document{Version: 1, Members: []Member{{Node: nodeA, Address: "10.88.0.1"}}}
+	for _, family := range []int{4, 6} {
+		body := RenderRules(document, nodeA, nil, family, "")
+		if !strings.Contains(body, "-A KRY-EDGE -i krc+ -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN\n") || strings.Contains(body, "-A KRY-EDGE -i krc+ -j RETURN") {
+			t.Fatalf("family %d edge:\n%s", family, body)
+		}
 	}
 }

@@ -138,7 +138,12 @@ export function MoveReview({
     ...moved.kept.map((one) => keptLine(one, names, source.name)),
     ...(moved.tooMany ? [CROWDED] : []),
     ...moved.consumers.map((one) =>
-      consumerLine(one, source.address ?? "--", target.address ?? "--"),
+      consumerLine(
+        one,
+        source.address ?? "--",
+        target.address ?? "--",
+        source.name,
+      ),
     ),
   ];
   return (

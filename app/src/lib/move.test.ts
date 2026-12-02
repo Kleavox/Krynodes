@@ -182,9 +182,24 @@ describe("movedRules", () => {
       { from: "server-1", port: "8080" },
     ]);
     expect(
-      consumerLine(moved.consumers[0]!, "10.88.37.11", "10.88.37.12"),
+      consumerLine(
+        moved.consumers[0]!,
+        "10.88.37.11",
+        "10.88.37.12",
+        "server-1",
+      ),
     ).toBe(
       "server-2 may still use 10.88.37.11:5432 in its settings; change it to 10.88.37.12.",
+    );
+    expect(
+      consumerLine(
+        moved.consumers[4]!,
+        "10.88.37.11",
+        "10.88.37.12",
+        "server-1",
+      ),
+    ).toBe(
+      "Other stacks on server-1 may still use 127.0.0.1:8080 or 10.88.37.11:8080; change them to 10.88.37.12.",
     );
   });
 
