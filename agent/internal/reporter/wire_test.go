@@ -317,6 +317,80 @@ func TestDecodeHubRefusesMalformedNetworkMessages(t *testing.T) {
 	}
 }
 
+func TestHintsTellAbsentFromEmpty(t *testing.T) {
+	var absent Hints
+	if err := json.Unmarshal([]byte(`{"type":"hints"}`), &absent); err != nil {
+		t.Fatal(err)
+	}
+	if absent.Paths != nil || absent.Relays != nil {
+		t.Fatalf("absent fields decoded as %#v %#v", absent.Paths, absent.Relays)
+	}
+	var empty Hints
+	if err := json.Unmarshal([]byte(`{"type":"hints","paths":[],"relays":[]}`), &empty); err != nil {
+		t.Fatal(err)
+	}
+	if empty.Paths == nil || len(*empty.Paths) != 0 || empty.Relays == nil || len(*empty.Relays) != 0 {
+		t.Fatalf("empty fields decoded as %#v %#v", empty.Paths, empty.Relays)
+	}
+	encoded, _ := json.Marshal(absent)
+	if strings.Contains(string(encoded), `"paths"`) || strings.Contains(string(encoded), `"relays"`) {
+		t.Fatalf("absent fields encoded as %s", encoded)
+	}
+	encoded, _ = json.Marshal(empty)
+	if !strings.Contains(string(encoded), `"paths":[]`) || !strings.Contains(string(encoded), `"relays":[]`) {
+		t.Fatalf("empty fields encoded as %s", encoded)
+	}
+}
+
+func TestDecodeHubReadsOptionalPathsAndRelays(t *testing.T) {
+	plain := hintsWith(nil)
+	value, err := DecodeHub([]byte(plain))
+	if got, ok := value.(Hints); err != nil || !ok || got.Paths != nil || got.Relays != nil {
+		t.Fatalf("hints without paths %#v %v", value, err)
+	}
+	value, err = DecodeHub([]byte(strings.TrimSuffix(plain, "}") + `,"paths":[],"relays":[]}`))
+	if got, ok := value.(Hints); err != nil || !ok || got.Paths == nil || len(*got.Paths) != 0 || got.Relays == nil || len(*got.Relays) != 0 {
+		t.Fatalf("hints with empty paths %#v %v", value, err)
+	}
+	value, err = DecodeHub([]byte(strings.TrimSuffix(plain, "}") + `,"paths":[{"node":"n","endpoint":"203.0.113.7:51820"}],"relays":[{"port":51920,"a":"a","b":"b"}]}`))
+	paths := []HintPath{{Node: "n", Endpoint: "203.0.113.7:51820"}}
+	relays := []HintRelay{{Port: 51920, A: "a", B: "b"}}
+	if got, ok := value.(Hints); err != nil || !ok || !reflect.DeepEqual(got.Paths, &paths) || !reflect.DeepEqual(got.Relays, &relays) {
+		t.Fatalf("hints with paths %#v %v", value, err)
+	}
+	for _, edge := range []string{
+		strings.TrimSuffix(plain, "}") + `,"paths":` + repeated(`{"node":"n","endpoint":"e"}`, 32) + "}",
+		strings.TrimSuffix(plain, "}") + `,"relays":` + repeated(`{"port":51920,"a":"a","b":"b"}`, 32) + "}",
+	} {
+		if _, err := DecodeHub([]byte(edge)); err != nil {
+			t.Fatalf("%.80s was refused: %v", edge, err)
+		}
+	}
+	for _, message := range []string{
+		strings.TrimSuffix(plain, "}") + `,"paths":null}`,
+		strings.TrimSuffix(plain, "}") + `,"relays":null}`,
+		strings.TrimSuffix(plain, "}") + `,"paths":` + repeated(`{"node":"n","endpoint":"e"}`, 33) + "}",
+		strings.TrimSuffix(plain, "}") + `,"relays":` + repeated(`{"port":51920,"a":"a","b":"b"}`, 33) + "}",
+		strings.TrimSuffix(plain, "}") + `,"paths":[{"node":"n"}]}`,
+		strings.TrimSuffix(plain, "}") + `,"paths":[{"node":"","endpoint":"e"}]}`,
+		strings.TrimSuffix(plain, "}") + `,"paths":[{"node":"n","endpoint":"e","extra":1}]}`,
+		strings.TrimSuffix(plain, "}") + `,"relays":[{"port":"51920","a":"a","b":"b"}]}`,
+		strings.TrimSuffix(plain, "}") + `,"relays":[{"port":51920.5,"a":"a","b":"b"}]}`,
+		strings.TrimSuffix(plain, "}") + `,"relays":[{"port":51920,"a":"a"}]}`,
+		strings.TrimSuffix(plain, "}") + `,"relays":[{"port":51920,"a":"a","b":""}]}`,
+		strings.TrimSuffix(plain, "}") + `,"relays":[{"port":51920,"a":"a","b":"b","extra":1}]}`,
+		strings.TrimSuffix(plain, "}") + `,"extra":[]}`,
+	} {
+		value, err := DecodeHub([]byte(message))
+		if err == nil {
+			t.Fatalf("%.120s was accepted as %#v", message, value)
+		}
+		if value != nil {
+			t.Fatalf("%.120s was refused with %#v in hand", message, value)
+		}
+	}
+}
+
 func TestDecodeHubReadsTheChecksTheOwnerChose(t *testing.T) {
 	value, err := DecodeHub([]byte(`{"type":"checks","names":["web-app-1","db.1"]}`))
 	want := Checks{Type: "checks", Names: []string{"web-app-1", "db.1"}}

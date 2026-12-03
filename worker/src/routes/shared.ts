@@ -1,3 +1,4 @@
+import { dnsName } from "@krynodes/protocol";
 import { z } from "zod";
 
 import type { Env, KrynodesContext } from "../env";
@@ -38,15 +39,6 @@ export const agentOrigin = (env: Env): string =>
 
 export const isUnique = (error: unknown): boolean =>
   String(error).includes("UNIQUE");
-
-export function dnsName(name: string): string {
-  let label = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/gu, "-")
-    .replace(/^-+|-+$/gu, "");
-  if (label.length > 63) label = label.slice(0, 63).replace(/-+$/u, "");
-  return label === "" ? "server" : label;
-}
 
 export async function dnsClash(
   db: D1Database,

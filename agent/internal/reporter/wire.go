@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 )
 
 type TrustReport struct {
@@ -183,6 +184,17 @@ type HintMeeting struct {
 	Via    string `json:"via"`
 }
 
+type HintPath struct {
+	Node     string `json:"node"`
+	Endpoint string `json:"endpoint"`
+}
+
+type HintRelay struct {
+	Port int    `json:"port"`
+	A    string `json:"a"`
+	B    string `json:"b"`
+}
+
 type Hints struct {
 	Type      string          `json:"type"`
 	Endpoints []HintEndpoint  `json:"endpoints"`
@@ -190,6 +202,8 @@ type Hints struct {
 	Meetings  []HintMeeting   `json:"meetings"`
 	Held      []string        `json:"held"`
 	Connected []string        `json:"connected"`
+	Paths     *[]HintPath     `json:"paths,omitempty"`
+	Relays    *[]HintRelay    `json:"relays,omitempty"`
 }
 
 type Refresh struct {
@@ -297,6 +311,20 @@ func decodeHints(fields map[string]json.RawMessage) (Hints, error) {
 	if hints.Connected, err = ids(fields["connected"]); err != nil {
 		return hints, fmt.Errorf("connected: %w", err)
 	}
+	if raw, ok := fields["paths"]; ok {
+		list, err := entries(raw, func(one HintPath) bool { return named(one.Node, one.Endpoint) }, "node", "endpoint")
+		if err != nil {
+			return hints, fmt.Errorf("paths: %w", err)
+		}
+		hints.Paths = &list
+	}
+	if raw, ok := fields["relays"]; ok {
+		list, err := entries(raw, func(one HintRelay) bool { return named(one.A, one.B) }, "port", "a", "b")
+		if err != nil {
+			return hints, fmt.Errorf("relays: %w", err)
+		}
+		hints.Relays = &list
+	}
 	return hints, nil
 }
 
@@ -312,6 +340,14 @@ func DecodeHub(raw []byte) (any, error) {
 	names, known := hubFields[kind]
 	if !known {
 		return nil, fmt.Errorf("unknown hub message %q", kind)
+	}
+	if kind == "hints" {
+		names = slices.Clone(names)
+		for _, optional := range []string{"paths", "relays"} {
+			if _, ok := fields[optional]; ok {
+				names = append(names, optional)
+			}
+		}
 	}
 	if err := exact(fields, names); err != nil {
 		return nil, fmt.Errorf("a %s: %w", kind, err)

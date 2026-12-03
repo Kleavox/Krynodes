@@ -43,6 +43,8 @@ type record struct {
 	Iptables  bool              `json:"iptables,omitempty"`
 	Dropped   []string          `json:"dropped,omitempty"`
 	Meetings  map[string]string `json:"meetings,omitempty"`
+	Paths     map[string]string `json:"paths,omitempty"`
+	Carries   []network.Carry   `json:"carries,omitempty"`
 	Relays    []int             `json:"relays,omitempty"`
 	Held      bool              `json:"held,omitempty"`
 	NoExit    bool              `json:"noExit,omitempty"`

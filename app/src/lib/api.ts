@@ -17,6 +17,7 @@ import type {
   NetworkChange,
   NetworkNext,
   NetworkView,
+  PathRow,
   PreparedMove,
   SessionResponse,
   StackNode,
@@ -178,6 +179,7 @@ export const networkApi = {
   nodes: () => apiFetch<FleetNode[]>("/api/nodes"),
   network: () => apiFetch<NetworkView>("/api/network"),
   applied: () => apiFetch<NetworkApplied>("/api/network/applied"),
+  paths: () => apiFetch<{ paths: PathRow[] }>("/api/network/paths"),
   next: (ids: string[], range?: string) =>
     apiFetch<NetworkNext>(
       `/api/network/next?${new URLSearchParams({

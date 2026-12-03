@@ -959,3 +959,23 @@ describe("GET /api/network/changes", () => {
     ]);
   });
 });
+
+describe("GET /api/network/paths", () => {
+  it("GET /api/network/paths lists every pair and needs the owner session", async () => {
+    const { call, hub } = testEnv();
+    hub.paths = [
+      { a: S1, b: S2, state: "direct", via: null },
+      { a: S1, b: S3, state: "relay", via: S2 },
+    ];
+    const response = await call("/api/network/paths");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ paths: hub.paths });
+    expect(hub.calls.map((one) => one.path)).toEqual(["/paths"]);
+    const guarded = testEnv({
+      ACCESS_TEAM_DOMAIN: "team.example.test",
+      ACCESS_AUD: "dashboard",
+    });
+    expect((await guarded.call("/api/network/paths")).status).toBe(401);
+    expect(guarded.hub.calls).toEqual([]);
+  });
+});

@@ -20,6 +20,7 @@ import { Connections } from "@/features/network/connections";
 import { KeysDialog } from "@/features/network/keys-dialog";
 import { AddLaptopDialog, LaptopDns } from "@/features/network/laptops";
 import { MemberList } from "@/features/network/members";
+import { PathsDialog } from "@/features/network/paths-dialog";
 import { RequestList } from "@/features/network/requests";
 import { RuleDialog } from "@/features/network/rule-dialog";
 import { TestDialog } from "@/features/network/test-dialog";
@@ -40,6 +41,7 @@ type Open =
   | { kind: "keys"; node: string; name: string }
   | { kind: "rule"; editing: { index: number; rule: NetworkRule } | null }
   | { kind: "test"; node: FleetNode }
+  | { kind: "paths"; node: string; name: string }
   | { kind: "laptop" };
 
 export function NetworkPage() {
@@ -110,6 +112,12 @@ export function NetworkPage() {
                     setOpen({
                       kind: "change",
                       change: exitChange(member, exit !== member.node),
+                    });
+                  } else if (ask === "paths") {
+                    setOpen({
+                      kind: "paths",
+                      node: member.node,
+                      name: member.name,
                     });
                   } else if (ask === "keys") {
                     setOpen({
@@ -201,6 +209,14 @@ export function NetworkPage() {
       )}
       {open?.kind === "test" && data && (
         <TestDialog node={open.node} view={data} onClose={close} />
+      )}
+      {open?.kind === "paths" && data && (
+        <PathsDialog
+          node={open.node}
+          name={open.name}
+          view={data}
+          onClose={close}
+        />
       )}
       {open?.kind === "laptop" && <AddLaptopDialog onClose={close} />}
     </>

@@ -356,6 +356,28 @@ describe("checks", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it("a paths step that fails is logged and the mail pass still runs", async () => {
+    vi.useFakeTimers({ now: START });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { connect, settled, say, ping, fire, send, failing, keep } =
+      await mailSetup();
+    const ws = connect("n1");
+    await settled();
+    await say(ws, hello);
+    await say(ws, check("down", 0));
+    keep("pathsDue", START);
+    failing.sql = "MAX(version)";
+    at(5);
+    ping(ws);
+    await fire();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(logged).toHaveBeenCalledWith(
+      "[kry paths]",
+      new Error("D1 is unavailable"),
+    );
+    logged.mockRestore();
+  });
+
   it("a failed send is retried at the next alarm and mails once", async () => {
     vi.useFakeTimers({ now: START });
     const { connect, settled, say, ping, fire, send, row, alarmAt } =

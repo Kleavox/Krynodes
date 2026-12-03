@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/netip"
 	"slices"
 
@@ -43,7 +44,10 @@ func (m *Mesh) hint(ctx context.Context, current *record, self string, hints rep
 	}
 	document := withAnnounced(*current.Document, current.Announced)
 	moved, err := m.meet(ctx, current, document, self, hints.Meetings)
-	m.endpoints(ctx, document, self, hints.Endpoints)
+	pathed, pathErr := m.paths(ctx, current, document, self, hints.Paths)
+	m.endpoints(ctx, document, self, current.Paths, hints.Endpoints)
+	carried, carryErr := m.carry(ctx, current, document, self, hints.Relays)
+	moved, err = moved || pathed || carried, errors.Join(err, pathErr, carryErr)
 	held := slices.Contains(hints.Held, self)
 	changed := held != current.Held
 	current.Held = held
@@ -77,9 +81,11 @@ func (m *Mesh) meet(ctx context.Context, current *record, document network.Docum
 		if !ok {
 			continue
 		}
-		if err := m.command(ctx, "wg", "set", network.Interface, "peer", laptop.Key, "endpoint", endpoint); err != nil {
-			problems = append(problems, fmt.Errorf("move %s to %s: %w", laptop.Name, via.Name, err))
-			continue
+		if _, pathed := current.Paths[laptop.Node]; !pathed {
+			if err := m.command(ctx, "wg", "set", network.Interface, "peer", laptop.Key, "endpoint", endpoint); err != nil {
+				problems = append(problems, fmt.Errorf("move %s to %s: %w", laptop.Name, via.Name, err))
+				continue
+			}
 		}
 		if current.Meetings == nil {
 			current.Meetings = map[string]string{}
@@ -89,10 +95,11 @@ func (m *Mesh) meet(ctx context.Context, current *record, document network.Docum
 	return moved, errors.Join(problems...)
 }
 
-func (m *Mesh) endpoints(ctx context.Context, document network.Document, self string, endpoints []reporter.HintEndpoint) {
+func (m *Mesh) endpoints(ctx context.Context, document network.Document, self string, paths map[string]string, endpoints []reporter.HintEndpoint) {
 	listening := map[string]bool{}
 	for _, entry := range document.Members {
-		listening[entry.Key] = !entry.NAT && !entry.IsLaptop() && !entry.Cut && entry.Node != self
+		_, pathed := paths[entry.Node]
+		listening[entry.Key] = !entry.NAT && !entry.IsLaptop() && !entry.Cut && entry.Node != self && !pathed
 	}
 	for _, hint := range endpoints {
 		parsed, err := netip.ParseAddrPort(hint.Endpoint)
@@ -103,6 +110,78 @@ func (m *Mesh) endpoints(ctx context.Context, document network.Document, self st
 			log.Printf("private network endpoint: %v", err)
 		}
 	}
+}
+
+func (m *Mesh) paths(ctx context.Context, current *record, document network.Document, self string, hinted *[]reporter.HintPath) (bool, error) {
+	if hinted == nil {
+		return false, nil
+	}
+	list := make([]network.Path, len(*hinted))
+	for index, path := range *hinted {
+		list[index] = network.Path(path)
+	}
+	next := network.CheckPaths(document, self, list)
+	if maps.Equal(next, current.Paths) {
+		return false, nil
+	}
+	me, _ := member(document, self)
+	kept := map[string]string{}
+	var problems []error
+	for _, node := range slices.Sorted(maps.Keys(next)) {
+		peer, _ := member(document, node)
+		if current.Paths[node] == next[node] {
+			kept[node] = next[node]
+			continue
+		}
+		if err := m.command(ctx, "wg", "set", network.Interface, "peer", peer.Key, "endpoint", next[node]); err != nil {
+			problems = append(problems, fmt.Errorf("path to %s: %w", peer.Name, err))
+			if old, had := current.Paths[node]; had {
+				kept[node] = old
+			}
+			continue
+		}
+		kept[node] = next[node]
+		m.kick(ctx, peer.Address)
+	}
+	for _, node := range slices.Sorted(maps.Keys(current.Paths)) {
+		peer, ok := member(document, node)
+		if _, still := next[node]; still || !ok || peer.Cut {
+			continue
+		}
+		if endpoint, signed := network.SignedEndpoint(document, me, peer, current.Meetings); signed {
+			if err := m.command(ctx, "wg", "set", network.Interface, "peer", peer.Key, "endpoint", endpoint); err != nil {
+				problems = append(problems, fmt.Errorf("path to %s: %w", peer.Name, err))
+			}
+		}
+	}
+	current.Paths = kept
+	return true, errors.Join(problems...)
+}
+
+func (m *Mesh) kick(ctx context.Context, address string) {
+	m.kicks.Add(1)
+	go func() {
+		defer m.kicks.Done()
+		m.command(ctx, "ping", "-n", "-c", "2", "-W", "1", "-I", network.Interface, address)
+	}()
+}
+
+func (m *Mesh) carry(ctx context.Context, current *record, document network.Document, self string, hinted *[]reporter.HintRelay) (bool, error) {
+	if hinted == nil {
+		return false, nil
+	}
+	list := make([]network.Carry, len(*hinted))
+	for index, one := range *hinted {
+		list[index] = network.Carry(one)
+	}
+	next := network.CheckCarries(document, self, list)
+	if slices.Equal(current.Carries, next) {
+		return false, nil
+	}
+	current.Carries = next
+	view := m.view(*current)
+	me, _ := member(view, self)
+	return true, m.syncRelayPorts(ctx, current, view, me)
 }
 
 func (m *Mesh) meetingEndpoints(current record) map[string]string {
@@ -117,6 +196,9 @@ func (m *Mesh) meetingEndpoints(current record) map[string]string {
 	}
 	wanted := map[string]string{}
 	for _, laptop := range network.Laptops(document.Members) {
+		if _, pathed := current.Paths[laptop.Node]; pathed {
+			continue
+		}
 		if endpoint, ok := network.RelayEndpoint(document, current.Meetings[laptop.Node], laptop.Node, self); ok {
 			wanted[laptop.Key] = endpoint
 		}
@@ -158,7 +240,7 @@ func (m *Mesh) holdMeetings(ctx context.Context) {
 	}
 }
 
-func relayPorts(document network.Document, me network.Member) []int {
+func relayPorts(document network.Document, me network.Member, carries []network.Carry) []int {
 	if !network.MeetingPoint(me) {
 		return nil
 	}
@@ -166,12 +248,15 @@ func relayPorts(document network.Document, me network.Member) []int {
 	for _, pair := range network.Pairs(document) {
 		ports = append(ports, pair.Port)
 	}
+	for _, carry := range carries {
+		ports = append(ports, carry.Port)
+	}
 	slices.Sort(ports)
-	return ports
+	return slices.Compact(ports)
 }
 
 func (m *Mesh) syncRelayPorts(ctx context.Context, current *record, document network.Document, me network.Member) error {
-	wanted := relayPorts(document, me)
+	wanted := relayPorts(document, me, current.Carries)
 	var open []int
 	var problems []error
 	for _, port := range current.Relays {
@@ -210,7 +295,7 @@ func (m *Mesh) closeRelay(ctx context.Context, firewall string, port int) error 
 	return m.commands(ctx, network.CloseRelay(firewall, []int{port}, numbered))
 }
 
-func relayPairs(document network.Document, me network.Member) []relay.Pair {
+func relayPairs(document network.Document, me network.Member, carries []network.Carry) []relay.Pair {
 	if !network.MeetingPoint(me) {
 		return nil
 	}
@@ -221,6 +306,11 @@ func relayPairs(document network.Document, me network.Member) []relay.Pair {
 	var pairs []relay.Pair
 	for _, pair := range network.Pairs(document) {
 		pairs = append(pairs, relay.Pair{Port: pair.Port, Sides: [2]string{pair.Laptop.Key, pair.NAT.Key}, Host: host})
+	}
+	for _, carry := range carries {
+		a, _ := member(document, carry.A)
+		b, _ := member(document, carry.B)
+		pairs = append(pairs, relay.Pair{Port: carry.Port, Sides: [2]string{a.Key, b.Key}, Host: host})
 	}
 	return pairs
 }

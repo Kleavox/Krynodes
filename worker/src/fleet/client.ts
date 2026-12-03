@@ -1,6 +1,7 @@
 import type { HubMessage } from "@krynodes/protocol";
 
 import type { Env } from "../env";
+import type { PathRow } from "./paths";
 
 const hub = (env: Env) => env.FLEET.get(env.FLEET.idFromName("fleet"));
 
@@ -74,6 +75,13 @@ export async function viaNodes(env: Env): Promise<Record<string, string>> {
   const response = await hub(env).fetch("https://fleet/via");
   if (!response.ok) throw new Error(`the hub refused via: ${response.status}`);
   return (await response.json()) as Record<string, string>;
+}
+
+export async function pathRows(env: Env): Promise<PathRow[]> {
+  const response = await hub(env).fetch("https://fleet/paths");
+  if (!response.ok)
+    throw new Error(`the hub refused paths: ${response.status}`);
+  return (await response.json()) as PathRow[];
 }
 
 export async function sendCommand(

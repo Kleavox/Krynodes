@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -283,9 +284,43 @@ func NRPT(plan Plan) (Policy, bool) {
 	return Policy{Name: []string{"."}, Servers: strings.Join(servers, ";"), ConfigOptions: 8, Version: 2}, true
 }
 
+func Names(address string) (Policy, bool) {
+	own, err := netip.ParseAddr(address)
+	if err != nil || !own.Is4() {
+		return Policy{}, false
+	}
+	return Policy{Name: []string{".kry"}, Servers: own.String(), ConfigOptions: 8, Version: 2}, true
+}
+
+func namesFor(address string, held []netip.Prefix) (Policy, bool) {
+	own, err := netip.ParseAddr(address)
+	if err != nil || !slices.Contains(held, netip.PrefixFrom(own, 32)) {
+		return Policy{}, false
+	}
+	return Names(address)
+}
+
+func namesStep(address string, held []netip.Prefix, had *Policy) (write *Policy, remove bool) {
+	if want, on := namesFor(address, held); on {
+		if had != nil && reflect.DeepEqual(*had, want) {
+			return nil, false
+		}
+		return &want, false
+	}
+	if had == nil {
+		return nil, false
+	}
+	if _, valid := Names(address); !valid {
+		return nil, true
+	}
+	_, kept := namesFor(had.Servers, held)
+	return nil, !kept
+}
+
 const (
 	nrptName   = "Krynodes"
 	nrptPrefix = "Krynodes for "
+	namesName  = "Krynodes names"
 )
 
 var vpnSuffixes = map[string]string{
@@ -299,7 +334,7 @@ type nrptRule struct {
 }
 
 func ours(rule nrptRule) bool {
-	return rule.Key == nrptName || strings.HasPrefix(rule.Key, nrptPrefix)
+	return rule.Key == nrptName || rule.Key == namesName || strings.HasPrefix(rule.Key, nrptPrefix)
 }
 
 func otherVPNRules(existing []nrptRule) []nrptRule {

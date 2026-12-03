@@ -108,7 +108,12 @@ export class FleetHub implements DurableObject {
     this.network = new HubNetwork(env.DB, ctx.storage, {
       send: (nodeId, message) => this.sendTo(nodeId, message),
       online: () => this.online(),
+      onlineSince: () =>
+        new Map(this.heard().map(({ agent }) => [agent.nodeId, agent.since])),
+      versions: () =>
+        new Map(this.heard().map(({ agent }) => [agent.nodeId, agent.version])),
       announce: (topics) => this.announce(topics),
+      arm: (at) => this.arm(at),
     });
     ctx.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair("ping", "pong"),
@@ -132,6 +137,9 @@ export class FleetHub implements DurableObject {
     }
     if (pathname === "/online") return Response.json(this.online());
     if (pathname === "/via") return Response.json(await this.network.via());
+    if (pathname === "/paths") {
+      return Response.json(await this.network.paths());
+    }
     if (pathname === "/command" && post) return this.command(request);
     if (pathname === "/drop" && post) return this.drop(request);
     if (pathname === "/document" && post) return this.document(request);
@@ -319,6 +327,7 @@ export class FleetHub implements DurableObject {
         this.lostChecked = true;
         await this.lost();
       }
+      await this.network.alarm(now);
       if (due === undefined) return;
       if (due > now) {
         await this.arm(due);

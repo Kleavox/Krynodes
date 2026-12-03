@@ -38,15 +38,27 @@ func (m *Mesh) SendLinks(ctx context.Context) error {
 	return m.Send(reporter.Links{Type: "links", Links: links})
 }
 
-func (m *Mesh) answering(ctx context.Context) map[string]bool {
-	state := map[string]bool{}
+type seen struct {
+	answering bool
+	endpoint  string
+}
+
+func (m *Mesh) answering(ctx context.Context) map[string]seen {
+	state := map[string]seen{}
 	for _, link := range m.dump(ctx) {
-		state[link.Key] = m.answers(link)
+		var now seen
+		if m.answers(link) {
+			now.answering = true
+			if link.Endpoint != nil {
+				now.endpoint = *link.Endpoint
+			}
+		}
+		state[link.Key] = now
 	}
 	return state
 }
 
-func (m *Mesh) flip(ctx context.Context, last map[string]bool) map[string]bool {
+func (m *Mesh) flip(ctx context.Context, last map[string]seen) map[string]seen {
 	state := m.answering(ctx)
 	if last != nil && maps.Equal(state, last) {
 		return last
@@ -60,7 +72,7 @@ func (m *Mesh) flip(ctx context.Context, last map[string]bool) map[string]bool {
 func (m *Mesh) WatchLinks(ctx context.Context, every time.Duration) {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
-	var last map[string]bool
+	var last map[string]seen
 	for {
 		last = m.flip(ctx, last)
 		select {

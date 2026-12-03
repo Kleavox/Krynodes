@@ -32,3 +32,10 @@ export function useRefreshNetwork() {
     void client.invalidateQueries({ queryKey: queryKeys.fleet });
   };
 }
+
+export function usePaths() {
+  return useQuery({
+    queryKey: [...queryKeys.network, "paths"],
+    queryFn: networkApi.paths,
+  });
+}

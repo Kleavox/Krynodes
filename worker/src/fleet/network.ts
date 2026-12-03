@@ -1,4 +1,5 @@
 import {
+  compareVersions,
   NETWORK,
   networkPreparedSchema,
   networkRekeySchema,
@@ -11,11 +12,40 @@ import {
 
 import { fromB64url } from "../lib/b64url";
 import { storedDocument } from "../network/view";
+import {
+  FIRST_RELAY_PORT,
+  hostOf,
+  LAST_RELAY_PORT,
+  pairKey,
+  pathRows,
+  pathsFor,
+  PATHS_MIN_AGENT,
+  portOf,
+  publicEndpoint,
+  relaysFor,
+  stepPaths,
+  type PairKey,
+  type PathRow,
+  type Paths,
+  type PathWorld,
+} from "./paths";
 
 type Member = NetworkDocument["members"][number];
 type Hints = Extract<HubMessage, { type: "hints" }>;
 type Applied = Extract<AgentMessage, { type: "applied" }>;
 type State = "requested" | "rejected" | "in" | "leaving";
+type Told = Record<
+  string,
+  { paths: NonNullable<Hints["paths"]>; relays: NonNullable<Hints["relays"]> }
+>;
+
+interface LinkRow {
+  a: string;
+  b: string;
+  answering: number;
+  ms: number | null;
+  since: string;
+}
 
 interface Row {
   state: State;
@@ -40,27 +70,71 @@ interface Announced {
 export interface Fleet {
   send(nodeId: string, message: HubMessage): void;
   online(): string[];
+  onlineSince(): ReadonlyMap<string, number>;
+  versions(): ReadonlyMap<string, string>;
   announce(topics: string[]): void;
+  arm(at: number): Promise<void>;
 }
 
 const MAX_OFFERED = 64;
-const MAX_HINTS = 32;
+export const MAX_HINTS = 32;
 const REFRESH_EVERY_MS = 60_000;
 const REFRESHED = "refreshed";
 const MEETINGS = "meetings";
 const OFFERED = "offered:";
+const SEEN = "seen";
+const HEARD = "heard";
+const PATHS = "paths";
+const PATHS_DUE = "pathsDue";
+const TOLD = "told";
 const encoder = new TextEncoder();
 
-const meetingPoint = (member: Member) =>
+const same = (x: unknown, y: unknown) =>
+  JSON.stringify(x) === JSON.stringify(y);
+
+const relayedWith = (paths: Paths, node: string) =>
+  Object.entries(paths)
+    .filter(
+      ([key, entry]) =>
+        entry.state === "relay" && key.split("|").includes(node),
+    )
+    .map(([key]) => key);
+
+function relayedView(
+  document: NetworkDocument,
+  seen: Readonly<Record<string, string>>,
+  endpoint: string,
+): boolean {
+  const port = portOf(endpoint);
+  const host = hostOf(endpoint);
+  return (
+    port >= FIRST_RELAY_PORT &&
+    port <= LAST_RELAY_PORT &&
+    document.members
+      .filter(meetingPoint)
+      .some((point) =>
+        [point.endpoint, seen[point.node]].some(
+          (one) => one != null && hostOf(one) === host,
+        ),
+      )
+  );
+}
+
+const listening = (endpoint: string | undefined) =>
+  endpoint !== undefined &&
+  portOf(endpoint) >= NETWORK.port &&
+  portOf(endpoint) <= NETWORK.lastPort;
+
+export const meetingPoint = (member: Member) =>
   member.kind !== "laptop" &&
   !member.nat &&
   member.endpoint !== null &&
   member.cut !== true;
 
-const relayed = (member: Member) =>
+export const relayed = (member: Member) =>
   member.kind !== "laptop" && member.nat && member.cut !== true;
 
-const isLaptop = (member: Member) =>
+export const isLaptop = (member: Member) =>
   member.kind === "laptop" && member.cut !== true;
 
 export function meetingFor(
@@ -119,6 +193,7 @@ export function hintsFor(
   announced: Announced[],
   meetings: Record<string, string>,
   online: ReadonlySet<string>,
+  seen: Readonly<Record<string, string>> = {},
 ): Hints {
   const peers = document.members.filter(
     (one) => one.node !== self.node && one.cut !== true,
@@ -135,7 +210,9 @@ export function hintsFor(
       .filter(meetingPoint)
       .map((peer) => ({
         key: renamed.get(peer.node) ?? peer.key,
-        endpoint: peer.endpoint!,
+        endpoint: listening(seen[peer.node])
+          ? seen[peer.node]!
+          : peer.endpoint!,
       }))
       .slice(0, MAX_HINTS),
     announced: announced
@@ -247,13 +324,167 @@ export class HubNetwork {
     if (state !== "in") return;
     const document = await this.live();
     if (!document) return;
-    await this.hint(nodeId, document);
+    const paths = (await this.storage.get<Paths>(PATHS)) ?? {};
+    await this.runPaths(
+      document,
+      new Set(relayedWith(paths, nodeId)),
+      undefined,
+      nodeId,
+    );
     this.tellLaptops(nodeId, document);
   }
 
   async gone(nodeId: string): Promise<void> {
+    try {
+      const document = await this.live();
+      if (
+        !document?.members.some(
+          (one) => one.node === nodeId && one.cut !== true,
+        )
+      ) {
+        return;
+      }
+      this.tellLaptops(nodeId, document);
+      await this.runPaths(document, new Set());
+    } catch (error) {
+      console.error("[kry paths]", error);
+    }
+  }
+
+  async alarm(now: number): Promise<void> {
+    try {
+      const due = await this.storage.get<number>(PATHS_DUE);
+      if (due === undefined) return;
+      if (due > now) {
+        await this.fleet.arm(due);
+        return;
+      }
+      const document = await this.live();
+      if (document) await this.runPaths(document, new Set());
+      else await this.storage.delete(PATHS_DUE);
+    } catch (error) {
+      console.error("[kry paths]", error);
+    }
+  }
+
+  async paths(): Promise<PathRow[]> {
     const document = await this.live();
-    if (document) this.tellLaptops(nodeId, document);
+    if (!document) return [];
+    return pathRows(
+      (await this.storage.get<Paths>(PATHS)) ?? {},
+      await this.world(document),
+      (await this.storage.get<Record<string, string>>(MEETINGS)) ?? {},
+    );
+  }
+
+  private async world(
+    document: NetworkDocument,
+    rows?: LinkRow[],
+  ): Promise<PathWorld & { lapses: number }> {
+    const now = Date.now();
+    const window = NETWORK.answerSeconds * 1000;
+    let lapses = Infinity;
+    const links =
+      rows ??
+      (
+        await this.db
+          .prepare("SELECT a, b, answering, ms, since FROM network_links")
+          .all<LinkRow>()
+      ).results;
+    const heard =
+      (await this.storage.get<Record<PairKey, number>>(HEARD)) ?? {};
+    const seen = (await this.storage.get<Record<string, string>>(SEEN)) ?? {};
+    return {
+      now,
+      document,
+      online: this.fleet.onlineSince(),
+      capable: new Set(
+        [...this.fleet.versions()]
+          .filter(
+            ([, version]) => compareVersions(version, PATHS_MIN_AGENT) >= 0,
+          )
+          .map(([node]) => node),
+      ),
+      links: new Map(
+        links.map((row) => {
+          const key = pairKey(row.a, row.b);
+          const at = heard[key] ?? null;
+          const fresh = at !== null && now - at < window;
+          if (fresh && row.answering === 0) {
+            lapses = Math.min(lapses, at + window);
+          }
+          return [
+            key,
+            {
+              answering: row.answering === 1 || fresh,
+              since: Date.parse(row.since),
+              ms: row.ms,
+              heard: at,
+            },
+          ];
+        }),
+      ),
+      seen: new Map(Object.entries(seen)),
+      lapses,
+    };
+  }
+
+  private async runPaths(
+    document: NetworkDocument,
+    retry: ReadonlySet<PairKey>,
+    rows?: LinkRow[],
+    fresh?: string,
+  ): Promise<void> {
+    const world = await this.world(document, rows);
+    const previous = (await this.storage.get<Paths>(PATHS)) ?? {};
+    const stepped = stepPaths(previous, world, retry);
+    const { paths } = stepped;
+    const wake = Math.min(stepped.next ?? Infinity, world.lapses);
+    const next = Number.isFinite(wake) ? wake : null;
+    if (!same(previous, paths)) await this.storage.put(PATHS, paths);
+    const due = await this.storage.get<number>(PATHS_DUE);
+    if (next === null) {
+      if (due !== undefined) await this.storage.delete(PATHS_DUE);
+    } else {
+      if (due !== next) await this.storage.put(PATHS_DUE, next);
+      await this.fleet.arm(next);
+    }
+    const told = (await this.storage.get<Told>(TOLD)) ?? {};
+    const telling: Told = Object.fromEntries(
+      document.members.flatMap((one) =>
+        told[one.node] ? [[one.node, told[one.node]!]] : [],
+      ),
+    );
+    let fullHint: Partial<Hints> = {};
+    for (const member of document.members) {
+      const node = member.node;
+      if (
+        member.cut === true ||
+        !world.capable.has(node) ||
+        !world.online.has(node)
+      ) {
+        continue;
+      }
+      const now = {
+        paths: pathsFor(node, paths, world),
+        relays: relaysFor(node, paths),
+      };
+      const was = telling[node] ?? { paths: [], relays: [] };
+      telling[node] = now;
+      const full = node === fresh;
+      const extra: Partial<Hints> = {
+        ...(full || !same(now.paths, was.paths) ? { paths: now.paths } : {}),
+        ...((full && meetingPoint(member)) || !same(now.relays, was.relays)
+          ? { relays: now.relays }
+          : {}),
+      };
+      if (full) fullHint = extra;
+      else if (Object.keys(extra).length > 0) {
+        this.sendAll([node], hints(extra), document);
+      }
+    }
+    if (!same(told, telling)) await this.storage.put(TOLD, telling);
+    if (fresh !== undefined) await this.hint(fresh, document, fullHint);
   }
 
   private tellLaptops(nodeId: string, document: NetworkDocument) {
@@ -334,6 +565,12 @@ export class HubNetwork {
         await this.offer(row.node_id, row.state, row.applied);
       }
     }
+    try {
+      const document = await this.live();
+      if (document) await this.runPaths(document, new Set());
+    } catch (error) {
+      console.error("[kry paths]", error);
+    }
   }
 
   async links(nodeId: string, links: NetworkLink[]): Promise<void> {
@@ -353,26 +590,40 @@ export class HubNetwork {
       }
     }
     const stored = await this.db
-      .prepare(
-        "SELECT a, b, answering, ms FROM network_links WHERE a = ?1 OR b = ?1",
-      )
-      .bind(nodeId)
-      .all<{ a: string; b: string; answering: number; ms: number | null }>();
+      .prepare("SELECT a, b, answering, ms, since FROM network_links")
+      .all<LinkRow>();
     const known = new Map(
-      stored.results.map((link) => [`${link.a}|${link.b}`, link]),
+      stored.results.map((link) => [pairKey(link.a, link.b), link]),
     );
     const now = Date.now();
     const since = new Date(now).toISOString();
-    const seen = new Set<string>();
+    const reported = new Set<string>();
     const statements: D1PreparedStatement[] = [];
+    const seenBefore =
+      (await this.storage.get<Record<string, string>>(SEEN)) ?? {};
+    const heardBefore =
+      (await this.storage.get<Record<PairKey, number>>(HEARD)) ?? {};
+    const paths = (await this.storage.get<Paths>(PATHS)) ?? {};
+    const seen = { ...seenBefore };
+    const heard = { ...heardBefore };
+    const retry = new Set<PairKey>();
     for (const link of links) {
       const peer = byKey.get(link.key);
-      if (!peer || seen.has(peer)) continue;
-      seen.add(peer);
+      if (!peer || reported.has(peer)) continue;
+      reported.add(peer);
       const [a, b] = nodeId < peer ? [nodeId, peer] : [peer, nodeId];
+      const key = pairKey(a, b);
       const up = answering(link, now);
       const ms = up ? link.ms : null;
-      const before = known.get(`${a}|${b}`);
+      const endpoint = link.endpoint;
+      const direct =
+        endpoint !== null && !relayedView(document, seen, endpoint);
+      if (direct && up && publicEndpoint(endpoint) && seen[peer] !== endpoint) {
+        seen[peer] = endpoint;
+        for (const pair of relayedWith(paths, peer)) retry.add(pair);
+      }
+      if (direct && link.ms !== null) heard[key] = now;
+      const before = known.get(key);
       if (
         before &&
         before.answering === (up ? 1 : 0) &&
@@ -380,6 +631,14 @@ export class HubNetwork {
       ) {
         continue;
       }
+      known.set(key, {
+        a,
+        b,
+        answering: up ? 1 : 0,
+        ms,
+        since:
+          before && before.answering === (up ? 1 : 0) ? before.since : since,
+      });
       statements.push(
         this.db
           .prepare(
@@ -392,9 +651,27 @@ export class HubNetwork {
           .bind(a, b, up ? 1 : 0, ms, since),
       );
     }
-    if (statements.length === 0) return;
-    await this.db.batch(statements);
-    this.fleet.announce(["network", "fleet"]);
+    const present = new Set(
+      document.members.filter((one) => one.cut !== true).map((one) => one.node),
+    );
+    const kept = <T>(
+      entries: Record<string, T>,
+      ends: (key: string) => string[],
+    ) =>
+      Object.fromEntries(
+        Object.entries(entries).filter(([key]) =>
+          ends(key).every((node) => present.has(node)),
+        ),
+      );
+    const seenNow = kept(seen, (node) => [node]);
+    const heardNow = kept(heard, (key) => key.split("|"));
+    if (!same(seenBefore, seenNow)) await this.storage.put(SEEN, seenNow);
+    if (!same(heardBefore, heardNow)) await this.storage.put(HEARD, heardNow);
+    if (statements.length > 0) {
+      await this.db.batch(statements);
+      this.fleet.announce(["network", "fleet"]);
+    }
+    await this.runPaths(document, retry, [...known.values()]);
   }
 
   async announce(nodeId: string, key: string, signature: string) {
@@ -526,21 +803,26 @@ export class HubNetwork {
     );
   }
 
-  private async hint(nodeId: string, document: NetworkDocument) {
+  private async hint(
+    nodeId: string,
+    document: NetworkDocument,
+    extra: Partial<Hints>,
+  ) {
     const self = document.members.find((one) => one.node === nodeId);
     if (!self || self.cut === true) return;
     const meetings =
       (await this.storage.get<Record<string, string>>(MEETINGS)) ?? {};
-    this.fleet.send(
-      nodeId,
-      hintsFor(
+    this.fleet.send(nodeId, {
+      ...hintsFor(
         document,
         self,
         await this.announcedPeers(nodeId),
         meetings,
         new Set(this.fleet.online()),
+        (await this.storage.get<Record<string, string>>(SEEN)) ?? {},
       ),
-    );
+      ...extra,
+    });
   }
 
   private async offer(nodeId: string, state: State | null, reported: number) {

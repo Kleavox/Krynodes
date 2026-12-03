@@ -12,10 +12,14 @@ import {
   firstReadyServer,
   fleetRow,
   laptopInstall,
+  memberName,
   memberRow,
+  needsNoPathNote,
   networkFailure,
   newDocument,
   nextOf,
+  pathLine,
+  pathLines,
   rangeFor,
   requestCount,
   testLines,
@@ -380,6 +384,15 @@ describe("a member line", () => {
     });
     expect(memberRow(view, fleet(S3))).toBeNull();
   });
+
+  it("a member answers as its DNS name in .kry, a leaving member has none", () => {
+    const [s1, s2] = view.members;
+    expect(memberName(s1!)).toBe("server-1.kry");
+    expect(memberName({ ...s2!, name: "Server 2" })).toBe("server-2.kry");
+    expect(memberName({ ...s2!, name: "Laptop Ünï 1" })).toBe("laptop-n-1.kry");
+    expect(memberName({ ...s2!, name: "!!!" })).toBe("server.kry");
+    expect(memberName({ ...s2!, state: "leaving" })).toBeNull();
+  });
 });
 
 describe("the worker's refusals", () => {
@@ -605,5 +618,153 @@ describe("the Network page's lookups", () => {
       ]),
     ).toBe(2);
     expect(requestCount(undefined)).toBe(0);
+  });
+
+  const names = new Map([
+    [S1, "server-1"],
+    [S2, "server-2"],
+    [L1, "laptop-1"],
+  ]);
+
+  it("a path line says each of the four states and a missing row as --", () => {
+    const row = (
+      state: "direct" | "trying" | "relay" | "none",
+      via: string | null = null,
+    ) => ({ a: S1, b: L1, state, via });
+    expect(pathLine(row("direct"), S1, names)).toBe("laptop-1: Direct");
+    expect(pathLine(row("trying"), S1, names)).toBe("laptop-1: Trying direct");
+    expect(pathLine(row("none"), S1, names)).toBe("laptop-1: No path");
+    expect(pathLine(row("relay", S2), S1, names)).toBe(
+      "laptop-1: Via server-2",
+    );
+    expect(pathLine(row("direct"), L1, names)).toBe("server-1: Direct");
+    expect(pathLine({ a: S1, b: L1 }, S1, names)).toBe("laptop-1: --");
+  });
+
+  it("a relay through a server the dashboard cannot name never shows an id", () => {
+    const stranger = "99999999-9999-4999-8999-999999999999";
+    const relay = { a: S1, b: L1, state: "relay" as const };
+    expect(pathLine({ ...relay, via: stranger }, S1, names)).toBe(
+      "laptop-1: Via --",
+    );
+    expect(pathLine({ ...relay, via: null }, S1, names)).toBe(
+      "laptop-1: Via --",
+    );
+  });
+
+  const member = (
+    node: string,
+    name: string,
+    kind: "server" | "laptop",
+    state: "in" | "leaving" = "in",
+  ) => ({ node, name, kind, state });
+
+  it("the lines are one per other member, whichever way the pair is written", () => {
+    const view = {
+      members: [
+        member(S1, "server-1", "server"),
+        member(S2, "server-2", "server"),
+        member(L1, "laptop-1", "laptop"),
+      ],
+    } as NetworkView;
+    const rows = [
+      { a: S2, b: S1, state: "trying" as const, via: null, managed: true },
+      { a: S1, b: L1, state: "none" as const, via: null, managed: true },
+    ];
+    expect(pathLines(view, S1, rows)).toEqual([
+      "server-2: Trying direct",
+      "laptop-1: No path",
+    ]);
+    expect(pathLines(view, S1, undefined)).toEqual([
+      "server-2: --",
+      "laptop-1: --",
+    ]);
+    expect(pathLines(view, L1, rows)).toEqual([
+      "server-1: No path",
+      "server-2: --",
+    ]);
+  });
+
+  it("a laptop has no line for another laptop once the rows are loaded", () => {
+    const view = {
+      members: [
+        member(S1, "server-1", "server"),
+        member(L1, "laptop-1", "laptop"),
+        member(L2, "laptop-2", "laptop"),
+      ],
+    } as NetworkView;
+    const rows = [
+      { a: S1, b: L1, state: "direct" as const, via: null, managed: false },
+    ];
+    expect(pathLines(view, L1, rows)).toEqual(["server-1: Direct"]);
+    expect(pathLines(view, L1, [])).toEqual(["server-1: --"]);
+    expect(pathLines(view, S1, rows)).toEqual([
+      "laptop-1: Direct",
+      "laptop-2: --",
+    ]);
+  });
+
+  it("while the rows are not loaded every other member shows --", () => {
+    const view = {
+      members: [
+        member(S1, "server-1", "server"),
+        member(L1, "laptop-1", "laptop"),
+        member(L2, "laptop-2", "laptop"),
+        member(S2, "server-2", "server", "leaving"),
+      ],
+    } as NetworkView;
+    expect(pathLines(view, L1, undefined)).toEqual([
+      "server-1: --",
+      "laptop-2: --",
+      "server-2: --",
+    ]);
+  });
+
+  it("the No-path note is only for a pair of this member that the hub found no server for", () => {
+    const none = (a: string, b: string, managed: boolean) => ({
+      a,
+      b,
+      state: "none" as const,
+      via: null,
+      managed,
+    });
+    expect(needsNoPathNote(S1, [none(S1, L1, false)])).toBe(false);
+    expect(needsNoPathNote(S1, [none(L1, S1, true)])).toBe(true);
+    expect(needsNoPathNote(S1, [none(S2, L1, true)])).toBe(false);
+    expect(
+      needsNoPathNote(S1, [
+        { a: S1, b: L1, state: "relay", via: S2, managed: true },
+      ]),
+    ).toBe(false);
+    expect(needsNoPathNote(S1, undefined)).toBe(false);
+  });
+
+  it("a pair the hub never measured has no row and shows --", () => {
+    const view = {
+      members: [
+        member(S1, "server-1", "server"),
+        member(S2, "server-2", "server"),
+      ],
+    } as NetworkView;
+    expect(pathLines(view, S1, [])).toEqual(["server-2: --"]);
+  });
+
+  it("a member that is leaving is dropped once the rows are loaded", () => {
+    const view = {
+      members: [
+        member(S1, "server-1", "server"),
+        member(S2, "server-2", "server", "leaving"),
+        member(L1, "laptop-1", "laptop"),
+      ],
+    } as NetworkView;
+    const rows = [
+      { a: S1, b: S2, state: "none" as const, via: null, managed: false },
+      { a: S1, b: L1, state: "direct" as const, via: null, managed: false },
+    ];
+    expect(pathLines(view, S1, rows)).toEqual(["laptop-1: Direct"]);
+    expect(pathLines(view, S1, undefined)).toEqual([
+      "server-2: --",
+      "laptop-1: --",
+    ]);
   });
 });

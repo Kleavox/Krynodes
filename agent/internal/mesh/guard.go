@@ -86,11 +86,11 @@ func (m *Mesh) keep(ctx context.Context, said map[string]string) ([]relay.Pair, 
 	view := m.view(current)
 	me, _ := member(view, self)
 	note("exit", m.exit(ctx, view, me))
-	if !slices.Equal(current.Relays, relayPorts(view, me)) {
+	if !slices.Equal(current.Relays, relayPorts(view, me, current.Carries)) {
 		note("relay ports", m.syncRelayPorts(ctx, &current, view, me))
 		note("save", m.save(current))
 	}
-	return relayPairs(view, me), true
+	return relayPairs(view, me, current.Carries), true
 }
 
 func (m *Mesh) keepRules(ctx context.Context, document network.Document, dropped []string, note func(string, error)) {

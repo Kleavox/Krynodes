@@ -36,7 +36,7 @@ func Uninstall(remover Remover, out io.Writer) error {
 		{"close the tray", remover.CloseTrays},
 		{"remove the network adapter", remover.RemoveAdapter},
 		{"remove the firewall rule", remover.RemoveFirewall},
-		{"remove the exit's DNS rule", remover.RemoveNRPT},
+		{"remove the DNS rules", remover.RemoveNRPT},
 		{"stop the tray starting with Windows", remover.RemoveRunEntry},
 		{"remove the Start menu entry", remover.RemoveShortcut},
 		{"remove the keys and the trust store", remover.RemoveData},

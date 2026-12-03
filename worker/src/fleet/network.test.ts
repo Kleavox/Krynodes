@@ -106,6 +106,20 @@ describe("hub network", () => {
     ).toEqual([]);
   });
 
+  it("the endpoints hint carries a member's new seen address", () => {
+    const seen = {
+      [S1]: "198.51.100.1:51821",
+      [S3]: "198.51.100.3:40000",
+    };
+    expect(
+      hintsFor(document, document.members[2]!, [], {}, new Set(), seen)
+        .endpoints,
+    ).toEqual([
+      { key: wgKey(3), endpoint: "203.0.113.30:51820" },
+      { key: wgKey(1), endpoint: "198.51.100.1:51821" },
+    ]);
+  });
+
   it("a link answers on a round trip or a recent handshake, and a round trip moves by a fifth", () => {
     const now = Date.parse("2026-11-22T08:00:00.000Z");
     const link = {

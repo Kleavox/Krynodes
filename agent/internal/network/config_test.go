@@ -8,7 +8,7 @@ import (
 
 func TestTheConfigGivesEachPeerOnlyItsOwnAddress(t *testing.T) {
 	document := fixture(t)
-	listening := Render(document, document.Members[0], "cHJpdmF0ZQ==", map[string]string{nodeB: "cHNrLWFi"}, nil, false)
+	listening := Render(document, document.Members[0], "cHJpdmF0ZQ==", map[string]string{nodeB: "cHNrLWFi"}, nil, false, nil)
 	want := `[Interface]
 PrivateKey = cHJpdmF0ZQ==
 Address = 10.88.0.1/24
@@ -24,7 +24,7 @@ PersistentKeepalive = 25
 	if listening != want {
 		t.Fatalf("vps-1's config:\n%s\nwant:\n%s", listening, want)
 	}
-	behindNAT := Render(document, document.Members[1], "cHJpdmF0ZQ==", map[string]string{nodeA: "cHNrLWFi"}, nil, false)
+	behindNAT := Render(document, document.Members[1], "cHJpdmF0ZQ==", map[string]string{nodeA: "cHNrLWFi"}, nil, false, nil)
 	want = `[Interface]
 PrivateKey = cHJpdmF0ZQ==
 Address = 10.88.0.2/24
@@ -47,7 +47,7 @@ PersistentKeepalive = 25
 
 func TestTheStrippedConfigKeepsOnlyWhatWireGuardReads(t *testing.T) {
 	document := fixture(t)
-	stripped := Strip(Render(document, document.Members[1], "cHJpdmF0ZQ==", map[string]string{nodeA: "cHNrLWFi"}, nil, false))
+	stripped := Strip(Render(document, document.Members[1], "cHJpdmF0ZQ==", map[string]string{nodeA: "cHNrLWFi"}, nil, false, nil))
 	want := `[Interface]
 PrivateKey = cHJpdmF0ZQ==
 ListenPort = 51821
@@ -83,7 +83,7 @@ func TestTheHostsBlockIsReplacedNotDuplicated(t *testing.T) {
 }
 
 func TestANameBecomesOneDNSLabel(t *testing.T) {
-	for name, want := range map[string]string{"VPS_2 (Singapore)": "vps-2-singapore", "---": "server", "server-2": "server-2"} {
+	for name, want := range map[string]string{"VPS_2 (Singapore)": "vps-2-singapore", "---": "server", "server-2": "server-2", "İstanbul": "stanbul", "Kelvin K": "kelvin", "Kelvin": "elvin"} {
 		if got := DNSName(name); got != want {
 			t.Errorf("%q: %q", name, got)
 		}
@@ -104,7 +104,7 @@ var laptopPSK = map[string]string{nodeA: "psk-a", nodeB: "psk-b", nodeC: "psk-c"
 
 func TestRenderOnANATMemberReachesEachLaptopThroughItsRelayPort(t *testing.T) {
 	document := laptopNetwork()
-	config := Render(document, document.Members[2], "private", laptopPSK, map[string]string{nodeL: nodeB}, false)
+	config := Render(document, document.Members[2], "private", laptopPSK, map[string]string{nodeL: nodeB}, false, nil)
 	want := `[Interface]
 PrivateKey = private
 Address = 10.88.0.3/24
@@ -159,7 +159,7 @@ func TestRenderOnANATMemberFallsBackToTheDefaultMeeting(t *testing.T) {
 	for _, entry := range cases {
 		document := laptopNetwork()
 		entry.change(&document)
-		config := Render(document, document.Members[2], "private", laptopPSK, entry.meetings, false)
+		config := Render(document, document.Members[2], "private", laptopPSK, entry.meetings, false, nil)
 		laptop := config[strings.Index(config, "PublicKey = key-l"):]
 		if !strings.Contains(laptop, "AllowedIPs = 10.88.0.9/32\n") || strings.Count(config, "10.88.0.9") != 1 || !strings.HasSuffix(laptop, "PersistentKeepalive = 25\n") {
 			t.Errorf("%s:\n%s", entry.name, config)
@@ -184,7 +184,7 @@ func TestARemovedLaptopLeavesNoPeerAndNoPair(t *testing.T) {
 		document := laptopNetwork()
 		change(&document)
 		for _, self := range document.Members[:3] {
-			if config := Render(document, self, "private", laptopPSK, map[string]string{nodeL: nodeB}, false); strings.Contains(config, "key-l") || strings.Contains(config, "10.88.0.9") || strings.Contains(config, ":51920") {
+			if config := Render(document, self, "private", laptopPSK, map[string]string{nodeL: nodeB}, false, nil); strings.Contains(config, "key-l") || strings.Contains(config, "10.88.0.9") || strings.Contains(config, ":51920") {
 				t.Errorf("%s: %s keeps the laptop:\n%s", name, self.Name, config)
 			}
 		}
@@ -204,7 +204,7 @@ func TestALaptopWithNoServerBehindNATHasNoPair(t *testing.T) {
 	if _, ok := RelayEndpoint(document, nodeA, nodeL, nodeA); ok {
 		t.Fatal("a public member has no relay port")
 	}
-	config := Render(document, document.Members[0], "private", laptopPSK, nil, false)
+	config := Render(document, document.Members[0], "private", laptopPSK, nil, false, nil)
 	if !strings.HasSuffix(config, "\n[Peer]\nPublicKey = key-l\nPresharedKey = psk-l\nAllowedIPs = 10.88.0.9/32\nPersistentKeepalive = 25\n") {
 		t.Fatalf("server-2's config:\n%s", config)
 	}
@@ -227,7 +227,7 @@ func TestEachLaptopAndNATMemberPairHasItsPort(t *testing.T) {
 
 func TestRenderOnAPublicMemberAddsLaptopsWithoutEndpoint(t *testing.T) {
 	document := laptopNetwork()
-	config := Render(document, document.Members[0], "private", laptopPSK, map[string]string{nodeL: nodeA}, false)
+	config := Render(document, document.Members[0], "private", laptopPSK, map[string]string{nodeL: nodeA}, false, nil)
 	laptop := "\n[Peer]\nPublicKey = key-l\nPresharedKey = psk-l\nAllowedIPs = 10.88.0.9/32\nPersistentKeepalive = 25\n"
 	if !strings.HasSuffix(config, laptop) || strings.Contains(config, "203.0.113.9") || strings.Count(config, "10.88.0.9") != 1 || !strings.Contains(config, "AllowedIPs = 10.88.0.3/32\n") {
 		t.Fatalf("server-2's config:\n%s", config)
@@ -237,10 +237,10 @@ func TestRenderOnAPublicMemberAddsLaptopsWithoutEndpoint(t *testing.T) {
 func TestLaptopPeersGetASixAddressOnlyOnAnIPv6Exit(t *testing.T) {
 	document := laptopNetwork()
 	document.Members[0].Exit = true
-	if config := Render(document, document.Members[0], "private", laptopPSK, nil, false); strings.Contains(config, "fd88") {
+	if config := Render(document, document.Members[0], "private", laptopPSK, nil, false, nil); strings.Contains(config, "fd88") {
 		t.Fatalf("without IPv6:\n%s", config)
 	}
-	config := Render(document, document.Members[0], "private", laptopPSK, nil, true)
+	config := Render(document, document.Members[0], "private", laptopPSK, nil, true, nil)
 	if !strings.Contains(config, "AllowedIPs = 10.88.0.9/32, fd88:88::9/128\n") || strings.Count(config, "/128") != 1 {
 		t.Fatalf("with IPv6:\n%s", config)
 	}

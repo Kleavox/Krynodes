@@ -483,7 +483,7 @@ func TestACutMemberRendersNoPeerAndItsKeyCountsAsBlocked(t *testing.T) {
 	document := fixture(t)
 	cut := document.Members[1].Key
 	document.Members[1].Cut = true
-	if config := Render(document, document.Members[0], "private", map[string]string{}, nil, false); strings.Contains(config, cut) {
+	if config := Render(document, document.Members[0], "private", map[string]string{}, nil, false, nil); strings.Contains(config, cut) {
 		t.Fatalf("config %s", config)
 	}
 	applied := Applied{}.After(document, "h")

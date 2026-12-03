@@ -34,9 +34,9 @@ const ENDPOINT = new RegExp(
 
 export function dnsName(name: string): string {
   const label = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/gu, "-")
+    .replace(/[^A-Za-z0-9]+/gu, "-")
     .replace(/^-+|-+$/gu, "")
+    .toLowerCase()
     .slice(0, 63)
     .replace(/-+$/u, "");
   return label || "server";
@@ -68,7 +68,7 @@ export const b64url = z
   .max(4096)
   .regex(/^[A-Za-z0-9_-]+$/u);
 const port = z.number().int().min(NETWORK.port).max(NETWORK.lastPort);
-const relayPort = z
+export const relayPort = z
   .number()
   .int()
   .min(NETWORK.relayPort)

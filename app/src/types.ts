@@ -143,6 +143,14 @@ interface PreparedKeys {
   mtu: number | null;
 }
 
+export interface PathRow {
+  a: string;
+  b: string;
+  state: "direct" | "trying" | "relay" | "none";
+  via: string | null;
+  managed: boolean;
+}
+
 export interface NetworkApplied {
   version: number;
   members: {

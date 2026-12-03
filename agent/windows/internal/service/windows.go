@@ -11,6 +11,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,6 +30,7 @@ import (
 	"github.com/Kleavox/krynodes/agent/internal/safefile"
 	"github.com/Kleavox/krynodes/agent/internal/update"
 	"github.com/Kleavox/krynodes/agent/windows/internal/bundle"
+	"github.com/Kleavox/krynodes/agent/windows/internal/names"
 	"github.com/Kleavox/krynodes/agent/windows/internal/pipe"
 	"github.com/Kleavox/krynodes/agent/windows/internal/store"
 	"github.com/Kleavox/krynodes/agent/windows/internal/tunnel"
@@ -598,6 +600,9 @@ func (h handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status c
 	if err := tunnel.RemoveNRPT(); err != nil {
 		log.Printf("clear a leftover exit DNS rule: %v", err)
 	}
+	if err := tunnel.RemoveNames(); err != nil {
+		log.Printf("clear a leftover .kry DNS rule: %v", err)
+	}
 	adapter := tunnel.New(record.NodeID)
 	defer adapter.Close()
 	service.Apply = func(wanted Wanted) error {
@@ -605,6 +610,13 @@ func (h handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status c
 	}
 	service.Ping = func(address string) (time.Duration, bool) {
 		return tunnel.Ping(address, 800*time.Millisecond)
+	}
+	service.Names = func(own netip.Addr, list func() map[string]netip.Addr) (io.Closer, error) {
+		server, err := names.Listen(own, list)
+		if err != nil {
+			return nil, err
+		}
+		return server, nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

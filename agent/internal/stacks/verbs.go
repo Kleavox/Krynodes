@@ -98,6 +98,7 @@ type Env struct {
 	Server   string
 	Name     func() string
 	Own      func() string
+	Names    func() map[string]string
 	Unseal   func(string) ([]byte, error)
 	Sealing  *ecdh.PrivateKey
 	Checks   *docker.Checks
@@ -620,6 +621,11 @@ func (e Env) fit(ctx context.Context, name string) error {
 	}
 	if err := Bind(config, own, meta.Network); err != nil {
 		return err
+	}
+	if e.Names != nil {
+		if err := Hosts(config, e.Names()); err != nil {
+			return err
+		}
 	}
 	if meta.Access == "contained" {
 		if err := e.Contain(ctx); err != nil {

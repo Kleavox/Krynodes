@@ -39,6 +39,7 @@ type Mesh struct {
 	mu     sync.Mutex
 	left   bool
 	admits map[int]netip.Addr
+	kicks  sync.WaitGroup
 }
 
 func (m *Mesh) keysDir() string {

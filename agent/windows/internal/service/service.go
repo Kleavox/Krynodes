@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -64,6 +66,7 @@ type state struct {
 	Endpoints map[string]string  `json:"endpoints,omitempty"`
 	Offline   bool               `json:"notifyOffline,omitempty"`
 	Offered   string             `json:"offered,omitempty"`
+	Paths     map[string]string  `json:"paths,omitempty"`
 }
 
 type Service struct {
@@ -72,6 +75,7 @@ type Service struct {
 	Now     func() time.Time
 	Apply   func(Wanted) error
 	Ping    func(address string) (time.Duration, bool)
+	Names   func(own netip.Addr, names func() map[string]netip.Addr) (io.Closer, error)
 	Kernel  string
 
 	hub       hub
@@ -93,6 +97,13 @@ type Service struct {
 	watch     exit.ExitWatch
 	watching  string
 	last      Wanted
+	kicks     sync.WaitGroup
+	naming    io.Closer
+	named     netip.Addr
+	failure   string
+	stopped   bool
+
+	namesEvery time.Duration
 }
 
 var laptopWords = strings.NewReplacer("this server's", "this laptop's", "this server", "this laptop", "This server", "This laptop").Replace
@@ -376,6 +387,7 @@ func (s *Service) apply(version int, signed []byte) (string, int, *reporter.Anno
 		s.off = false
 	}
 	record.Applied, record.Joined, record.Document, record.Endpoints = record.Applied.After(document, hash), true, &document, nil
+	record.Paths = network.CheckPaths(document, trusted.NodeID, network.PathList(record.Paths))
 	if err := s.save(record); err != nil {
 		return "", version, nil, false, err
 	}
@@ -406,23 +418,63 @@ func (s *Service) leave(record state, applied network.Applied) (string, bool, er
 }
 
 func (s *Service) hints(hints reporter.Hints) {
-	defer s.push()
+	moved, up := s.heard(hints)
+	s.push()
+	if up {
+		s.kick(moved)
+	}
+}
+
+func (s *Service) heard(hints reporter.Hints) ([]string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.linked = true
 	s.held, s.connected = hints.Held, hints.Connected
-	if err := s.takeHints(hints); err != nil {
+	moved, err := s.takeHints(hints)
+	if err != nil {
 		log.Printf("network hints: %v", err)
 	}
 	s.refresh()
+	return moved, len(s.last.Peers) > 0
 }
 
-func (s *Service) takeHints(hints reporter.Hints) error {
+func (s *Service) kick(addresses []string) {
+	if s.Ping == nil {
+		return
+	}
+	for _, address := range addresses {
+		s.kicks.Go(func() { s.Ping(address) })
+	}
+}
+
+func takePaths(record *state, hinted *[]reporter.HintPath) ([]string, bool) {
+	if hinted == nil {
+		return nil, false
+	}
+	list := make([]network.Path, len(*hinted))
+	for index, path := range *hinted {
+		list[index] = network.Path(path)
+	}
+	next := network.CheckPaths(*record.Document, record.NodeID, list)
+	if maps.Equal(next, record.Paths) {
+		return nil, false
+	}
+	var moved []string
+	for _, node := range slices.Sorted(maps.Keys(next)) {
+		if peer, ok := member(*record.Document, node); ok && next[node] != record.Paths[node] {
+			moved = append(moved, peer.Address)
+		}
+	}
+	record.Paths = next
+	return moved, true
+}
+
+func (s *Service) takeHints(hints reporter.Hints) ([]string, error) {
 	record, err := s.read()
 	if err != nil || !record.Joined || record.Document == nil {
-		return err
+		return nil, err
 	}
-	changed := false
+	moved, changed := takePaths(&record, hints.Paths)
 	for _, announced := range hints.Announced {
 		peer, ok := member(*record.Document, announced.Node)
 		if !ok || announced.Node == record.NodeID || record.Announced[announced.Node] == announced.Key || slices.Contains(record.Applied.Blocked, announced.Key) {
@@ -439,7 +491,8 @@ func (s *Service) takeHints(hints reporter.Hints) error {
 	}
 	listening := map[string]bool{}
 	for _, entry := range current(*record.Document, record.Announced, nil).Members {
-		listening[entry.Key] = !entry.NAT && entry.Node != record.NodeID
+		_, pathed := record.Paths[entry.Node]
+		listening[entry.Key] = !entry.NAT && entry.Node != record.NodeID && !pathed
 	}
 	for _, entry := range hints.Endpoints {
 		parsed, err := netip.ParseAddrPort(entry.Endpoint)
@@ -452,9 +505,12 @@ func (s *Service) takeHints(hints reporter.Hints) error {
 		record.Endpoints[entry.Key], changed = parsed.String(), true
 	}
 	if !changed {
-		return nil
+		return nil, nil
 	}
-	return s.save(record)
+	if err := s.save(record); err != nil {
+		return nil, err
+	}
+	return moved, nil
 }
 
 func (s *Service) wanted() (Wanted, string) {
@@ -491,7 +547,7 @@ func (s *Service) wanted() (Wanted, string) {
 			s.exit, chosen = "", ""
 		}
 	}
-	peers := laptopPeers(document, *record.Document, self, meetingOf(*record.Document, s.meet, s.held), chosen, psk)
+	peers := laptopPeers(document, *record.Document, self, meetingOf(*record.Document, s.meet, s.held), chosen, psk, record.Paths)
 	mtu := document.MTU
 	if self.MTU != nil {
 		mtu = *self.MTU
@@ -562,7 +618,7 @@ func (s *Service) watchPings(now time.Time, answers map[string]answer) string {
 	for node, got := range answers {
 		s.chooser.Observe(now, node, got.rtt, got.ok)
 	}
-	if answered, counted := s.through(*record.Document, record.NodeID, answers); s.linked {
+	if answered, counted := s.through(*record.Document, record.NodeID, record.Paths, answers); s.linked {
 		s.chooser.Through(now, meetingOf(*record.Document, s.meet, s.held), answered || !counted)
 	}
 	s.listen(now, record, answers)
@@ -579,7 +635,7 @@ func (s *Service) watchPings(now time.Time, answers map[string]answer) string {
 	return moved
 }
 
-func (s *Service) through(signed network.Document, self string, answers map[string]answer) (bool, bool) {
+func (s *Service) through(signed network.Document, self string, paths map[string]string, answers map[string]answer) (bool, bool) {
 	laptop, ok := member(signed, self)
 	if !ok {
 		return false, false
@@ -587,7 +643,8 @@ func (s *Service) through(signed network.Document, self string, answers map[stri
 	answered, counted := false, false
 	for _, node := range s.connected {
 		got, pinged := answers[node]
-		if _, relayed := laptop.Relay[node]; !pinged || !relayed {
+		_, relayed := laptop.Relay[node]
+		if _, pathed := paths[node]; !pinged || !relayed || pathed {
 			continue
 		}
 		if entry, ok := member(signed, node); !ok || entry.Cut || !entry.NAT {
@@ -673,11 +730,77 @@ func (s *Service) push() {
 	switch err := s.Apply(*next); {
 	case err != nil:
 		log.Printf("tunnel: %v", err)
+		return
 	case next.Address != "":
 		log.Printf("tunnel up (%s)", why)
 	default:
 		log.Printf("tunnel down (%s)", why)
 	}
+	own, _ := netip.ParseAddr(next.Address)
+	s.name(own)
+}
+
+func (s *Service) name(own netip.Addr) {
+	if s.stopped || (s.naming != nil && s.named == own) {
+		return
+	}
+	if s.naming != nil {
+		s.naming.Close()
+		s.naming = nil
+	}
+	if !own.IsValid() || s.Names == nil {
+		s.failure = ""
+		return
+	}
+	listener, err := s.Names(own, s.nameList)
+	if err != nil {
+		if line := err.Error(); line != s.failure {
+			log.Printf("names: %v", err)
+			s.failure = line
+		}
+		return
+	}
+	s.naming, s.named, s.failure = listener, own, ""
+}
+
+func (s *Service) retryNames(ctx context.Context) {
+	every := s.namesEvery
+	if every <= 0 {
+		every = 5 * time.Second
+	}
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		s.applying.Lock()
+		s.mu.Lock()
+		address := s.last.Address
+		s.mu.Unlock()
+		if own, err := netip.ParseAddr(address); err == nil {
+			s.name(own)
+		}
+		s.applying.Unlock()
+	}
+}
+
+func (s *Service) nameList() map[string]netip.Addr {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := map[string]netip.Addr{}
+	record, err := s.read()
+	if err != nil || !record.Joined || record.Document == nil {
+		return list
+	}
+	for _, entry := range record.Document.Members {
+		if address, err := netip.ParseAddr(entry.Address); err == nil && !entry.Cut {
+			list[network.DNSName(entry.Name)+".kry"] = address
+		}
+	}
+	return list
 }
 
 func (s *Service) setLinked(linked bool) {
@@ -778,7 +901,16 @@ func (s *Service) Run(ctx context.Context, version string) error {
 	s.mu.Lock()
 	s.refresh()
 	s.mu.Unlock()
+	defer func() {
+		s.applying.Lock()
+		defer s.applying.Unlock()
+		s.name(netip.Addr{})
+		s.stopped = true
+	}()
 	s.push()
+	if s.Names != nil {
+		go s.retryNames(ctx)
+	}
 	if s.Ping != nil {
 		go s.pings(ctx)
 	}

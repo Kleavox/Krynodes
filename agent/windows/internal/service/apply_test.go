@@ -47,7 +47,7 @@ func peerOf(t *testing.T, peers []Peer, node string) Peer {
 
 func TestLaptopPeersSkipCutMembersAndOtherLaptops(t *testing.T) {
 	document, self, psk := reach()
-	peers := laptopPeers(document, document, self, server1, "", psk)
+	peers := laptopPeers(document, document, self, server1, "", psk, nil)
 	var nodes []string
 	for _, peer := range peers {
 		nodes = append(nodes, peer.Node)
@@ -80,7 +80,7 @@ func TestEachMemberBehindNATIsItsOwnPeerThroughTheMeetingPoint(t *testing.T) {
 		{server3, "", []string{server1, server3}},
 		{"", "", []string{server1, server3}},
 	} {
-		peers := laptopPeers(document, document, self, meetingOf(document, test.meeting, test.held), "", psk)
+		peers := laptopPeers(document, document, self, meetingOf(document, test.meeting, test.held), "", psk, nil)
 		for node, ips := range allowed(peers) {
 			want := []string{document.Members[slices.IndexFunc(document.Members, func(entry network.Member) bool { return entry.Node == node })].Address + "/32"}
 			if !slices.Equal(ips, want) {
@@ -97,7 +97,7 @@ func TestEachMemberBehindNATIsItsOwnPeerThroughTheMeetingPoint(t *testing.T) {
 func TestTheRelayEndpointIsTheSignedHostNeverAHintedOne(t *testing.T) {
 	signed, self, psk := reach()
 	hinted := current(signed, nil, map[string]string{wgKey(3): "198.51.100.3:51821"})
-	peers := laptopPeers(hinted, signed, self, server3, "", psk)
+	peers := laptopPeers(hinted, signed, self, server3, "", psk, nil)
 	if meeting := peerOf(t, peers, server3); meeting.Endpoint != "198.51.100.3:51821" || meeting.Pin != "203.0.113.3:51821" {
 		t.Fatalf("meeting point %+v", meeting)
 	}
@@ -116,8 +116,8 @@ func TestTheLaptopAndTheMemberBehindNATMeetOnTheSamePairPort(t *testing.T) {
 		{"", "203.0.113.1:51920", nil},
 		{server3, "203.0.113.3:51920", map[string]string{laptop1: server3}},
 	} {
-		behind := peerOf(t, laptopPeers(document, document, self, meetingOf(document, test.meet, nil), "", psk), server2)
-		config := network.Render(document, nat, wgKey(2), map[string]string{laptop1: "psk-2"}, test.hint, false)
+		behind := peerOf(t, laptopPeers(document, document, self, meetingOf(document, test.meet, nil), "", psk, nil), server2)
+		config := network.Render(document, nat, wgKey(2), map[string]string{laptop1: "psk-2"}, test.hint, false, nil)
 		laptop := config[strings.Index(config, "PublicKey = "+wgKey(10)):]
 		if behind.Endpoint != test.want || !strings.Contains(laptop, "Endpoint = "+test.want+"\n") {
 			t.Fatalf("meeting %q: the laptop sends to %q, the member behind NAT to\n%s", test.meet, behind.Endpoint, laptop)
@@ -127,14 +127,14 @@ func TestTheLaptopAndTheMemberBehindNATMeetOnTheSamePairPort(t *testing.T) {
 
 func TestTheExitPeerCarriesBothDefaultRoutes(t *testing.T) {
 	document, self, psk := reach()
-	found := allowed(laptopPeers(document, document, self, meetingOf(document, server3, nil), server1, psk))
+	found := allowed(laptopPeers(document, document, self, meetingOf(document, server3, nil), server1, psk, nil))
 	if !slices.Equal(found[server1], []string{"10.88.0.1/32", "0.0.0.0/0", "::/0"}) {
 		t.Errorf("exit allows %v", found[server1])
 	}
 	if !slices.Equal(found[server3], []string{"10.88.0.3/32"}) || !slices.Equal(found[server2], []string{"10.88.0.2/32"}) {
 		t.Errorf("meeting point allows %v, the member behind NAT %v", found[server3], found[server2])
 	}
-	for node, ips := range allowed(laptopPeers(document, document, self, "", server3, psk)) {
+	for node, ips := range allowed(laptopPeers(document, document, self, "", server3, psk, nil)) {
 		if slices.Contains(ips, "0.0.0.0/0") || slices.Contains(ips, "::/0") {
 			t.Errorf("%s carries a default route without being an exit: %v", node, ips)
 		}

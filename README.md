@@ -161,8 +161,19 @@ connections; one that is already open keeps running until it closes.
 **On a server** the rules live in the server's own firewall chains (`KRY-EDGE`,
 `KRY-IN`, `KRY-FWD`, `KRY-EXIT`). They are put back before `kry0` comes up at
 boot, and if they cannot be, `kry0` does not start. Every 10 seconds the daemon
-puts back a missing jump, for example after Docker is installed later. Member
-names answer as `<name>.kry` through a block in `/etc/hosts`.
+puts back a missing jump, for example after Docker is installed later.
+
+**Names.** Every member answers as `<name>.kry`: `Server 1` answers as
+`server-1.kry`, and the Network page shows each member's name. A Linux server
+answers from a block in `/etc/hosts`. A stack's containers get the names when
+the stack is deployed, so a stack deployed before a member joined learns that
+name at its next deploy, and a container forgets a removed member's name at its
+next deploy too. A service whose `network_mode` is `host`, `none`, `service:` or
+`container:` gets no names of its own: it has no network or shares another. A
+Windows laptop answers through Krynodes' own resolver, for `.kry` only and only
+while the tunnel is up. The resolver answers only the laptop itself, never
+another member over the tunnel, and every other name keeps going where it went
+before. A member that is leaving has no name.
 
 **Release files.** Every file of an agent release names its version: `krynodes-<version>-linux-amd64`, `krynodes-<version>-linux-arm64` and `krynodes-<version>-windows-amd64.exe`, each with its `.sha256` and `.sig`. Until 0.8.0 a release also carries the same files without the version, for agents older than 0.7.99.
 
@@ -192,8 +203,22 @@ rules for every name and gives no guarantee which resolver answers.
 Laptops reach it through another member, a meeting point, and the tray says
 "via server-1" while they do.
 A server is reached directly only when its cloud firewall (security group) lets
-UDP 51820-51919 in from the internet; otherwise it is treated as behind NAT
-(relaying through a meeting point comes later).
+UDP 51820-51919 in from the internet; otherwise it is treated as behind NAT.
+
+**Paths.** Two members first try to reach each other directly. When no
+handshake answers within 15 seconds, both ends send to each other's address at
+the same moment (hole-punching) for 20 seconds. When that fails too, an open
+server, one whose firewall lets UDP 51820-52175 in, relays the pair, and the
+pair tries a direct path again every 6 hours and whenever an address changes.
+A laptop and a server behind NAT are never hole-punched: the laptop goes
+straight to a relay through an open server and stays on that relay until it
+breaks. A relayed pair's traffic stays end-to-end encrypted: the server forwards
+packets it cannot read. The limit: with no open server, and hole-punching
+failing on both ends, the pair has no path. There is no TCP 443 relay. ⋯
+**Paths** on a member shows, for each other member it links to (a laptop does
+not link to another laptop), Direct, Trying direct, Via a server or No path. A
+pair is managed only when both ends and the server in the middle run agent
+0.7.100 or newer; older agents keep their old behaviour.
 
 **Other changes.** ⋯ **Test Link** checks the tunnel between two members.
 **New Keys** gives a server a new key in one passkey touch and shows the new

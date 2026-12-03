@@ -24,6 +24,7 @@ export function testEnv(overrides: Partial<Env> = {}) {
   const hub = {
     online: [] as string[],
     via: {} as Record<string, string> | null,
+    paths: [] as unknown[],
     calls: [] as HubCall[],
   };
   const env = {
@@ -54,6 +55,7 @@ export function testEnv(overrides: Partial<Env> = {}) {
               ? Response.json(hub.via)
               : new Response(null, { status: 500 });
           }
+          if (path === "/paths") return Response.json(hub.paths);
           if (path === "/command") {
             return hub.online.includes(String(body?.nodeId))
               ? Response.json({ sent: true })

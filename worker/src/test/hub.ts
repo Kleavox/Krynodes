@@ -123,6 +123,7 @@ export function hubHarness(db: D1Database, extra: Partial<Env> = {}) {
     alarmAt: () => alarm,
     resets: () => resets,
     stored: (key: string) => structuredClone(kept.get(key)),
+    keep: (key: string, value: unknown) => kept.set(key, value),
     async settled() {
       await Promise.all(joins.splice(0));
     },

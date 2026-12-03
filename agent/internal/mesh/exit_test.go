@@ -153,7 +153,7 @@ func TestExitTurnsOffWhenHeldEvenIfTheDocumentSaysOn(t *testing.T) {
 			t.Fatalf("a held server still forwards nothing between peers:\n%s", n.tables)
 		}
 	}
-	if current, _ := n.m.load(); !current.Held || len(relayPairs(n.m.view(current), member1(t, n.m.view(current)))) != 1 {
+	if current, _ := n.m.load(); !current.Held || len(relayPairs(n.m.view(current), member1(t, n.m.view(current)), nil)) != 1 {
 		t.Fatalf("a held meeting point still relays until the laptop moves on: %+v", current)
 	}
 	n.apply(t, exitOn)
@@ -338,7 +338,7 @@ func TestOnlyAMeetingPointOpensItsPairPorts(t *testing.T) {
 	if !slices.Contains(n.run.calls, opened) || !slices.Equal(current.Relays, []int{51920}) {
 		t.Fatalf("a meeting point opens its pair port: %v", n.run.calls)
 	}
-	pairs := relayPairs(n.m.view(current), member1(t, n.m.view(current)))
+	pairs := relayPairs(n.m.view(current), member1(t, n.m.view(current)), nil)
 	if len(pairs) != 1 || pairs[0].Port != 51920 || pairs[0].Sides != [2]string{n.laptop.Public, n.behind.Public} || pairs[0].Host.String() != "203.0.113.30" {
 		t.Fatalf("pairs %+v", pairs)
 	}
@@ -356,7 +356,7 @@ func TestOnlyAMeetingPointOpensItsPairPorts(t *testing.T) {
 	n.apply(t, asIs)
 	n.run.calls = nil
 	n.apply(t, behindNAT)
-	if current, _ := n.m.load(); !slices.Contains(n.run.calls, "ufw --force delete 4") || current.Relays != nil || relayPairs(n.m.view(current), member1(t, n.m.view(current))) != nil {
+	if current, _ := n.m.load(); !slices.Contains(n.run.calls, "ufw --force delete 4") || current.Relays != nil || relayPairs(n.m.view(current), member1(t, n.m.view(current)), nil) != nil {
 		t.Fatalf("a member behind NAT is no meeting point: %v", n.run.calls)
 	}
 }

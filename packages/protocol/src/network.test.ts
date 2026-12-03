@@ -126,6 +126,12 @@ describe("the network document", () => {
     expect(dnsName("VPS_2 (Singapore)")).toBe("vps-2-singapore");
     expect(dnsName("---")).toBe("server");
   });
+
+  it("gives a name with a non-ASCII letter the label the agent gives it", () => {
+    expect(dnsName("İstanbul")).toBe("stanbul");
+    expect(dnsName("Kelvin K")).toBe("kelvin");
+    expect(dnsName("Kelvin")).toBe("elvin");
+  });
 });
 
 describe("the connection rules of a document", () => {

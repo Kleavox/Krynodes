@@ -97,10 +97,13 @@ func (s *Service) Status(seen uint64) pipe.Status {
 		status.Name, status.Address = self.Name, self.Address
 	}
 	meeting, _ := member(document, meetingOf(document, s.meet, s.held))
+	hinted := current(document, record.Announced, record.Endpoints)
 	measured := len(s.last.Peers) > 0
 	for _, entry := range reached(document, record.NodeID) {
 		server := pipe.Server{Node: entry.Node, Name: entry.Name, Address: entry.Address}
-		if entry.NAT {
+		if path, pathed := record.Paths[entry.Node]; pathed {
+			server.Via = relayVia(document, hinted, path)
+		} else if entry.NAT {
 			server.Via = meeting.Name
 		}
 		if known := s.health[entry.Node]; measured && known != nil && (known.seen || !known.alive) {

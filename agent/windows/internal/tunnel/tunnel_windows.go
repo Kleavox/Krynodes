@@ -61,6 +61,7 @@ type Tunnel struct {
 	pins      []Route
 	dns       []netip.Addr
 	policy    *Policy
+	names     *Policy
 	rule      string
 	warnings  []string
 }
@@ -181,7 +182,24 @@ func (t *Tunnel) sync() error {
 		refused = "IPv6 is off on the Krynodes adapter but on for this laptop's network, so the exit node stays off."
 	}
 	t.warn(firewall, refused)
-	return errors.Join(t.route(luid, plan, six), held)
+	return errors.Join(t.route(luid, plan, six), t.keepNames(), held)
+}
+
+func (t *Tunnel) keepNames() error {
+	write, remove := namesStep(t.config.Address, t.addresses, t.names)
+	if remove {
+		if err := RemoveNames(); err != nil {
+			return err
+		}
+		t.names = nil
+	}
+	if write != nil {
+		if err := writeNRPT(namesName, *write); err != nil {
+			return fmt.Errorf("send .kry names to this laptop's resolver: %w", err)
+		}
+		t.names = write
+	}
+	return nil
 }
 
 func (t *Tunnel) forget() {
@@ -406,6 +424,10 @@ func (t *Tunnel) down() {
 		}
 		t.policy = nil
 	}
+	if err := RemoveNames(); err != nil {
+		log.Printf("tunnel down: %v", err)
+	}
+	t.names = nil
 	if t.rule != "" {
 		if err := RemoveFirewall(); err != nil {
 			log.Printf("tunnel down: %v", err)
@@ -642,10 +664,16 @@ func writeNRPT(name string, policy Policy) error {
 func deleteNRPT(name string) error {
 	err := registry.DeleteKey(registry.LOCAL_MACHINE, nrptRoot+`\`+name)
 	if err != nil && !errors.Is(err, registry.ErrNotExist) {
-		return fmt.Errorf("remove the exit's DNS rule: %w", err)
+		return fmt.Errorf("remove the DNS rule %q: %w", name, err)
 	}
-	flushResolver.Call()
+	if err == nil {
+		flushResolver.Call()
+	}
 	return nil
+}
+
+func RemoveNames() error {
+	return deleteNRPT(namesName)
 }
 
 func RemoveNRPT() error {

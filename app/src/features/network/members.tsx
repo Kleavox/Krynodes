@@ -1,11 +1,11 @@
 import { RowMenu } from "@/components/row-menu";
 import { Badge } from "@/components/ui/badge";
-import { canExit, memberRow } from "@/lib/network";
+import { canExit, memberName, memberRow } from "@/lib/network";
 import type { FleetNode, NetworkView } from "@/types";
 
 type Member = NetworkView["members"][number];
 
-export type MemberAsk = "exit" | "test" | "keys" | "remove";
+export type MemberAsk = "exit" | "test" | "paths" | "keys" | "remove";
 
 export function memberActions(
   member: Member,
@@ -28,11 +28,10 @@ export function memberActions(
           },
         ]
       : []),
+    ...(server ? [{ label: "Test Link", ask: "test" as const }] : []),
+    { label: "Paths", ask: "paths" },
     ...(server
-      ? [
-          { label: "Test Link", ask: "test" as const },
-          { label: "New Keys", ask: "keys" as const, disabled: waiting },
-        ]
+      ? [{ label: "New Keys", ask: "keys" as const, disabled: waiting }]
       : []),
     { label: "Remove from Network", ask: "remove", destructive: true },
   ];
@@ -67,6 +66,7 @@ export function MemberList({
                 ms: null,
               },
             )!;
+            const name = memberName(member);
             return (
               <li
                 key={member.node}
@@ -86,6 +86,7 @@ export function MemberList({
                     )}
                   </div>
                   <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                    {name && <span className="font-mono">{name}</span>}
                     <span className="font-mono">{row.address}</span>
                     <span>{row.path}</span>
                     <span>{row.ms}</span>

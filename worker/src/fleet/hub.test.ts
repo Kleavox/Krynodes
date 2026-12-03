@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { freshDb } from "../test/db";
 import { type FakeSocket, hubHarness } from "../test/hub";
+import { PUNCH_FOR_MS, RELAY_PROVE_MS, STUCK_AFTER_MS, pairKey } from "./paths";
 
 const SEAL =
   "BKjpRA_slHw4x3NdGJcyQ75R9_DQQtbaWv1M8JLZI1Y0jhyDrnX9kl3a9IjqweVG1-weFpLFHMr0nXfvK_uB2Iw";
@@ -42,9 +43,11 @@ async function setup() {
     )
     .run();
   const writes: string[] = [];
+  const statements: string[] = [];
   const failing = { batch: false };
   const counted = {
     prepare: (sql: string) => {
+      statements.push(sql);
       if (/^\s*(INSERT|UPDATE|DELETE)/iu.test(sql)) writes.push(sql);
       return db.prepare(sql);
     },
@@ -53,7 +56,7 @@ async function setup() {
         ? Promise.reject(new Error("D1 is away"))
         : db.batch(statements),
   } as unknown as D1Database;
-  return { db, writes, failing, ...hubHarness(counted) };
+  return { db, writes, statements, failing, ...hubHarness(counted) };
 }
 
 const post = (path: string, body: unknown) =>
@@ -1729,5 +1732,338 @@ describe("FleetHub private network, fix round 1", () => {
     await hub.webSocketClose(open as unknown as WebSocket);
     expect(laptop.replies()).toEqual([noHints]);
     expect(memberWrites()).toBe(announced);
+  });
+});
+
+describe("FleetHub paths", () => {
+  const START = Date.parse("2026-11-22T08:00:00.000Z");
+  const NEW = "0.7.100";
+  const OLD = "0.7.99";
+  const SEEN2 = "198.51.100.2:41000";
+  const SEEN3 = "198.51.100.3:42000";
+
+  const linkTo = (n: number, ms: number | null, endpoint: string | null) => ({
+    key: wgKey(n),
+    handshake: ms === null ? null : Math.floor(Date.now() / 1000) - 5,
+    rx: 1,
+    tx: 1,
+    endpoint,
+    ms,
+  });
+
+  const carries = (ws: FakeSocket) =>
+    ws.replies().filter((one) => "paths" in one || "relays" in one);
+
+  async function stuck(versions: Record<string, string> = {}) {
+    vi.useFakeTimers({ now: START });
+    const harness = await mesh();
+    await harness.store(
+      documentOf(1, [
+        entry(S1),
+        entry(S2, { nat: true, endpoint: null }),
+        entry(S3, { nat: true, endpoint: null }),
+      ]),
+    );
+    const sockets: Record<string, FakeSocket> = {};
+    for (const id of [S1, S2, S3]) {
+      await harness.member(id, "in", 1);
+      sockets[id] = harness.connect(id, versions[id] ?? NEW);
+    }
+    await harness.settled();
+    for (const id of [S1, S2, S3]) {
+      await harness.say(sockets[id]!, {
+        ...helloFrom(id, joining(id, 1)),
+        version: versions[id] ?? NEW,
+      });
+    }
+    await harness.say(sockets[S1]!, {
+      type: "links",
+      links: [linkTo(2, 5, SEEN2), linkTo(3, 7, SEEN3)],
+    });
+    await harness.say(sockets[S2]!, {
+      type: "links",
+      links: [linkTo(1, 5, "203.0.113.10:51820"), linkTo(3, null, null)],
+    });
+    const hello = Object.fromEntries(
+      Object.entries(sockets).map(([id, ws]) => [id, meshReplies(ws)]),
+    );
+    for (const ws of Object.values(sockets)) ws.sent = [];
+    const at = async (ms: number) => {
+      vi.setSystemTime(START + ms);
+      await harness.fire();
+    };
+    return { ...harness, sockets, hello, at };
+  }
+
+  it("links teach the hub where a member is seen, ignoring relayed views and private addresses", async () => {
+    const { say, sockets, stored } = await stuck();
+    await say(sockets[S3]!, {
+      type: "links",
+      links: [
+        linkTo(1, 4, "203.0.113.10:51820"),
+        linkTo(2, 9, "203.0.113.10:51925"),
+      ],
+    });
+    await say(sockets[S1]!, {
+      type: "links",
+      links: [linkTo(2, 5, "192.168.1.2:51820"), linkTo(3, 7, SEEN3)],
+    });
+    expect(stored("seen")).toEqual({
+      [S1]: "203.0.113.10:51820",
+      [S2]: SEEN2,
+      [S3]: SEEN3,
+    });
+    expect(stored("heard")).toEqual({
+      [pairKey(S1, S2)]: START,
+      [pairKey(S1, S3)]: START,
+    });
+  });
+
+  it("a stuck pair gets paths hints on both ends and the meeting point gets relays", async () => {
+    const { sockets, at, hub, say, stored } = await stuck();
+    await at(STUCK_AFTER_MS);
+    expect(sockets[S2]!.replies()).toEqual([
+      { ...noHints, paths: [{ node: S3, endpoint: SEEN3 }] },
+    ]);
+    expect(sockets[S3]!.replies()).toEqual([
+      { ...noHints, paths: [{ node: S2, endpoint: SEEN2 }] },
+    ]);
+    expect(sockets[S1]!.sent).toEqual([]);
+    for (const ws of Object.values(sockets)) ws.sent = [];
+    await at(STUCK_AFTER_MS + PUNCH_FOR_MS);
+    expect(sockets[S2]!.replies()).toEqual([
+      { ...noHints, paths: [{ node: S3, endpoint: "203.0.113.10:52175" }] },
+    ]);
+    expect(sockets[S3]!.replies()).toEqual([
+      { ...noHints, paths: [{ node: S2, endpoint: "203.0.113.10:52175" }] },
+    ]);
+    expect(sockets[S1]!.replies()).toEqual([
+      { ...noHints, relays: [{ port: 52175, a: S2, b: S3 }] },
+    ]);
+    const rows = await hub.fetch(new Request("https://fleet/paths"));
+    expect(await rows.json()).toEqual([
+      { a: S1, b: S2, state: "direct", via: null, managed: false },
+      { a: S1, b: S3, state: "direct", via: null, managed: false },
+      { a: S2, b: S3, state: "relay", via: S1, managed: true },
+    ]);
+    for (const ws of Object.values(sockets)) ws.sent = [];
+    await say(sockets[S1]!, {
+      type: "links",
+      links: [linkTo(2, 5, SEEN2), linkTo(3, 7, "198.51.100.3:42001")],
+    });
+    expect(sockets[S2]!.replies()).toEqual([
+      { ...noHints, paths: [{ node: S3, endpoint: "198.51.100.3:42001" }] },
+    ]);
+    expect(sockets[S1]!.sent).toEqual([]);
+    expect(
+      (stored("paths") as Record<string, unknown>)[pairKey(S2, S3)],
+    ).toMatchObject({ state: "trying", relay: { via: S1, port: 52175 } });
+  });
+
+  it("a reconnecting member gets its full paths and retries its relayed pairs", async () => {
+    const { sockets, at, connect, say, stored, hello, hub } = await stuck();
+    expect(hello[S2]!.at(-1)).toMatchObject({ paths: [] });
+    expect(hello[S2]!.at(-1)).not.toHaveProperty("relays");
+    expect(hello[S1]!.at(-1)).toMatchObject({ paths: [], relays: [] });
+    await at(STUCK_AFTER_MS);
+    await at(STUCK_AFTER_MS + PUNCH_FOR_MS);
+    const relayed = (stored("paths") as Record<string, unknown>)[
+      pairKey(S2, S3)
+    ];
+    expect(relayed).toMatchObject({ state: "relay", via: S1, port: 52175 });
+    for (const ws of Object.values(sockets)) ws.sent = [];
+    sockets[S2]!.close(1001, "gone");
+    await hub.webSocketClose(sockets[S2] as unknown as WebSocket);
+    expect(
+      (stored("paths") as Record<string, unknown>)[pairKey(S2, S3)],
+    ).toEqual(relayed);
+    expect(sockets[S1]!.sent).toEqual([]);
+    expect(sockets[S3]!.sent).toEqual([]);
+    const again = connect(S2, NEW);
+    await say(again, { ...helloFrom(S2, joining(S2, 1)), version: NEW });
+    expect(meshReplies(again)).toEqual([
+      {
+        ...noHints,
+        endpoints: [{ key: wgKey(1), endpoint: "203.0.113.10:51820" }],
+        paths: [{ node: S3, endpoint: SEEN3 }],
+      },
+    ]);
+    expect(sockets[S3]!.replies()).toEqual([
+      { ...noHints, paths: [{ node: S2, endpoint: SEEN2 }] },
+    ]);
+    expect(sockets[S1]!.sent).toEqual([]);
+    expect(
+      (stored("paths") as Record<string, unknown>)[pairKey(S2, S3)],
+    ).toMatchObject({ state: "trying", relay: { via: S1, port: 52175 } });
+    const point = connect(S1, NEW);
+    await say(point, { ...helloFrom(S1, joining(S1, 1)), version: NEW });
+    expect(meshReplies(point).at(-1)).toMatchObject({
+      paths: [],
+      relays: [{ port: 52175, a: S2, b: S3 }],
+    });
+  });
+
+  it("a relay survives its meeting point's socket closing while its links still answer", async () => {
+    const { sockets, at, hub, say, stored, ping } = await stuck();
+    await at(STUCK_AFTER_MS);
+    await at(STUCK_AFTER_MS + PUNCH_FOR_MS);
+    await say(sockets[S2]!, {
+      type: "links",
+      links: [
+        linkTo(1, 5, "203.0.113.10:51820"),
+        linkTo(3, 9, "203.0.113.10:52175"),
+      ],
+    });
+    const relayed = (stored("paths") as Record<string, unknown>)[
+      pairKey(S2, S3)
+    ];
+    expect(relayed).toMatchObject({ state: "relay", via: S1, port: 52175 });
+    for (const ws of Object.values(sockets)) ws.sent = [];
+    ping(sockets[S2]!);
+    ping(sockets[S3]!);
+    sockets[S1]!.close(1001, "gone");
+    await hub.webSocketClose(sockets[S1] as unknown as WebSocket);
+    await at(STUCK_AFTER_MS + PUNCH_FOR_MS + RELAY_PROVE_MS);
+    expect(
+      (stored("paths") as Record<string, unknown>)[pairKey(S2, S3)],
+    ).toEqual(relayed);
+    expect(carries(sockets[S2]!)).toEqual([]);
+    expect(carries(sockets[S3]!)).toEqual([]);
+    const rows = await hub.fetch(new Request("https://fleet/paths"));
+    expect(await rows.json()).toContainEqual({
+      a: S2,
+      b: S3,
+      state: "relay",
+      via: S1,
+      managed: true,
+    });
+  });
+
+  it("an engine run reads no nodes from D1", async () => {
+    const { sockets, at, hub, say, statements } = await stuck();
+    statements.length = 0;
+    await at(STUCK_AFTER_MS);
+    await say(sockets[S1]!, {
+      type: "links",
+      links: [linkTo(2, 5, SEEN2), linkTo(3, 7, SEEN3)],
+    });
+    await at(STUCK_AFTER_MS + PUNCH_FOR_MS);
+    await hub.fetch(new Request("https://fleet/paths"));
+    expect(carries(sockets[S1]!)).not.toEqual([]);
+    expect(statements.filter((sql) => /\bFROM nodes\b/iu.test(sql))).toEqual(
+      [],
+    );
+  });
+
+  it("a document push re-plans the paths at once", async () => {
+    const { sockets, at, hub, store, stored } = await stuck();
+    await at(STUCK_AFTER_MS);
+    await at(STUCK_AFTER_MS + PUNCH_FOR_MS);
+    for (const ws of Object.values(sockets)) ws.sent = [];
+    await store(
+      documentOf(2, [
+        entry(S1),
+        entry(S2, { nat: true, endpoint: null }),
+        entry(S3, { nat: true, endpoint: null }),
+        entry(L1, {
+          kind: "laptop",
+          nat: true,
+          endpoint: null,
+          relay: { [S2]: 52175, [S3]: 52174 },
+        }),
+      ]),
+    );
+    const pushed = await hub.fetch(post("/document", { version: 2 }));
+    expect(pushed.status).toBe(204);
+    expect(
+      (stored("paths") as Record<string, unknown>)[pairKey(S2, S3)],
+    ).toMatchObject({ state: "relay", via: S1, port: 52173 });
+    expect(carries(sockets[S1]!)).toEqual([
+      { ...noHints, relays: [{ port: 52173, a: S2, b: S3 }] },
+    ]);
+    expect(carries(sockets[S2]!)).toEqual([
+      { ...noHints, paths: [{ node: S3, endpoint: "203.0.113.10:52173" }] },
+    ]);
+  });
+
+  it("an agent below PATHS_MIN_AGENT never receives paths or relays", async () => {
+    const point = await stuck({ [S1]: OLD });
+    expect(point.hello[S1]!.flatMap((one) => Object.keys(one))).not.toContain(
+      "relays",
+    );
+    await point.at(STUCK_AFTER_MS);
+    point.sockets[S2]!.sent = [];
+    point.sockets[S3]!.sent = [];
+    await point.at(STUCK_AFTER_MS + PUNCH_FOR_MS);
+    expect(point.sockets[S2]!.replies()).toEqual([{ ...noHints, paths: [] }]);
+    expect(point.sockets[S3]!.replies()).toEqual([{ ...noHints, paths: [] }]);
+    expect(carries(point.sockets[S1]!)).toEqual([]);
+    vi.useRealTimers();
+    const end = await stuck({ [S3]: OLD });
+    expect(end.hello[S3]!.flatMap((one) => Object.keys(one))).not.toContain(
+      "paths",
+    );
+    await end.at(STUCK_AFTER_MS);
+    await end.at(STUCK_AFTER_MS + PUNCH_FOR_MS);
+    for (const id of [S1, S2, S3]) {
+      expect(carries(end.sockets[id]!)).toEqual([]);
+    }
+  });
+
+  it("a punch heard by one end is direct while the other end still reports it down, until the answer window passes", async () => {
+    const { sockets, at, hub, say, ping, stored } = await stuck();
+    const state = async () =>
+      (
+        (await (
+          await hub.fetch(new Request("https://fleet/paths"))
+        ).json()) as {
+          a: string;
+          b: string;
+          state: string;
+        }[]
+      ).find((row) => row.a === S2 && row.b === S3)?.state;
+    await at(STUCK_AFTER_MS);
+    expect(await state()).toBe("trying");
+    for (const ws of Object.values(sockets)) ws.sent = [];
+    await say(sockets[S2]!, {
+      type: "links",
+      links: [linkTo(1, 5, "203.0.113.10:51820"), linkTo(3, 6, SEEN3)],
+    });
+    await say(sockets[S3]!, {
+      type: "links",
+      links: [linkTo(1, 4, "203.0.113.10:51820"), linkTo(2, null, null)],
+    });
+    expect(sockets[S2]!.replies()).toEqual([{ ...noHints, paths: [] }]);
+    expect(sockets[S3]!.replies()).toEqual([{ ...noHints, paths: [] }]);
+    expect(
+      (stored("paths") as Record<string, unknown>)[pairKey(S2, S3)],
+    ).toBeUndefined();
+    expect(await state()).toBe("direct");
+    await at(STUCK_AFTER_MS + PUNCH_FOR_MS);
+    expect(await state()).toBe("direct");
+    expect(carries(sockets[S2]!)).toHaveLength(1);
+    vi.setSystemTime(START + STUCK_AFTER_MS + 180_000);
+    for (const ws of Object.values(sockets)) ping(ws);
+    await at(STUCK_AFTER_MS + 180_000);
+    expect(await state()).toBe("trying");
+    expect(sockets[S2]!.replies().at(-1)).toEqual({
+      ...noHints,
+      paths: [{ node: S3, endpoint: SEEN3 }],
+    });
+  });
+
+  it("a machine outside the network closing runs no paths step, a member closing does", async () => {
+    const { sockets, connect, settled, hub } = await stuck();
+    const stranger = connect(L1);
+    await settled();
+    vi.setSystemTime(START + STUCK_AFTER_MS);
+    stranger.close(1001, "gone");
+    await hub.webSocketClose(stranger as unknown as WebSocket);
+    expect(sockets[S2]!.sent).toEqual([]);
+    sockets[S1]!.close(1001, "gone");
+    await hub.webSocketClose(sockets[S1] as unknown as WebSocket);
+    expect(sockets[S2]!.replies()).toEqual([
+      { ...noHints, paths: [{ node: S3, endpoint: SEEN3 }] },
+    ]);
   });
 });

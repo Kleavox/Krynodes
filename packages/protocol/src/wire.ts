@@ -5,6 +5,7 @@ import {
   endpoint,
   NETWORK_VERBS,
   networkLinkSchema,
+  relayPort,
   sealKeySchema,
   wireguardKey,
 } from "./network";
@@ -138,6 +139,10 @@ export const hubMessageSchema = z.discriminatedUnion("type", [
     meetings: upTo32(z.strictObject({ laptop: nodeId, via: nodeId })),
     held: upTo32(nodeId),
     connected: upTo32(nodeId),
+    paths: upTo32(z.strictObject({ node: nodeId, endpoint })).optional(),
+    relays: upTo32(
+      z.strictObject({ port: relayPort, a: nodeId, b: nodeId }),
+    ).optional(),
   }),
   z.strictObject({ type: z.literal("refresh") }),
   checksSchema,

@@ -119,6 +119,46 @@ describe("the network messages", () => {
     }
   });
 
+  it("hints carry optional paths and relays", () => {
+    const NODE2 = "22222222-2222-4222-8222-222222222222";
+    const path = { node: NODE, endpoint: "203.0.113.7:51820" };
+    const relay = { port: 51920, a: NODE, b: NODE2 };
+    expect(read(hints())).toBe(true);
+    expect(read(hints({ paths: [] }))).toBe(true);
+    expect(read(hints({ relays: [] }))).toBe(true);
+    expect(read(hints({ paths: [path], relays: [relay] }))).toBe(true);
+    expect(read(hints({ paths: Array.from({ length: 32 }, () => path) }))).toBe(
+      true,
+    );
+    expect(read(hints({ paths: Array.from({ length: 33 }, () => path) }))).toBe(
+      false,
+    );
+    expect(
+      read(hints({ relays: Array.from({ length: 32 }, () => relay) })),
+    ).toBe(true);
+    expect(
+      read(hints({ relays: Array.from({ length: 33 }, () => relay) })),
+    ).toBe(false);
+    for (const port of [51919, 52176]) {
+      expect(read(hints({ relays: [{ ...relay, port }] })), String(port)).toBe(
+        false,
+      );
+    }
+    for (const port of [51920, 52175]) {
+      expect(read(hints({ relays: [{ ...relay, port }] })), String(port)).toBe(
+        true,
+      );
+    }
+    for (const bad of ["203.0.113.7", "not an endpoint", "203.0.113.7:0"]) {
+      expect(read(hints({ paths: [{ ...path, endpoint: bad }] })), bad).toBe(
+        false,
+      );
+    }
+    expect(read(hints({ paths: [{ ...path, extra: 1 }] }))).toBe(false);
+    expect(read(hints({ relays: [{ ...relay, extra: 1 }] }))).toBe(false);
+    expect(read(hints({ extra: [] }))).toBe(false);
+  });
+
   it("takes a signed document of 524288 characters and no more", () => {
     const document = (size: number) => ({
       type: "document",

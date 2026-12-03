@@ -51,7 +51,7 @@ func TestLinksAreSentOnlyWhenAPeerFlips(t *testing.T) {
 	n.sent = nil
 	n.run.respond["wg show kry0 dump"] = dumpOf(n, testNow.Unix()-10)
 	last := n.m.flip(t.Context(), nil)
-	if len(n.messages()) != 1 || !last[n.peer.Public] {
+	if len(n.messages()) != 1 || !last[n.peer.Public].answering {
 		t.Fatalf("the first look sends the links: %v %d", last, len(n.messages()))
 	}
 	n.run.respond["wg show kry0 dump"] = dumpOf(n, testNow.Unix()-170)
@@ -66,11 +66,11 @@ func TestLinksAreSentOnlyWhenAPeerFlips(t *testing.T) {
 		}
 		return n.send(message)
 	}
-	if last = n.m.flip(t.Context(), last); !last[n.peer.Public] {
+	if last = n.m.flip(t.Context(), last); !last[n.peer.Public].answering {
 		t.Fatal("a flip that could not be sent was taken as sent")
 	}
 	failing = false
-	if last = n.m.flip(t.Context(), last); last[n.peer.Public] || len(n.messages()) != 2 {
+	if last = n.m.flip(t.Context(), last); last[n.peer.Public].answering || len(n.messages()) != 2 {
 		t.Fatalf("a peer that stopped answering was not sent: %v %d", last, len(n.messages()))
 	}
 	ctx, cancel := context.WithCancel(t.Context())

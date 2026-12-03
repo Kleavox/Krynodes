@@ -175,6 +175,7 @@ func (m *Mesh) accept(ctx context.Context, current record, version int, signed [
 			delete(next.Announced, node)
 		}
 	}
+	next.Paths, next.Carries = network.CheckPaths(document, self, network.PathList(current.Paths)), network.CheckCarries(document, self, current.Carries)
 	next.Document, next.Prepared, next.NoExit, next.Next = &document, nil, false, nil
 	next.Applied = current.Applied.After(document, hash)
 	next.Dropped = slices.DeleteFunc(slices.Clone(current.Dropped), func(address string) bool {
@@ -215,7 +216,7 @@ func (m *Mesh) put(ctx context.Context, current, next record, keys network.Keys,
 	view := m.view(next)
 	self := m.Trust().NodeID
 	me, _ := member(view, self)
-	config := network.Render(view, me, keys.Private, psk, next.Meetings, m.exit6(view, me))
+	config := network.Render(view, me, keys.Private, psk, next.Meetings, m.exit6(view, me), next.Paths)
 	before, err := os.ReadFile(m.path(network.ConfigPath))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
@@ -372,7 +373,7 @@ func (m *Mesh) reconfigure(ctx context.Context, current record, sync bool) error
 	if err != nil {
 		return err
 	}
-	config := network.Render(view, me, keys.Private, psk, current.Meetings, m.exit6(view, me))
+	config := network.Render(view, me, keys.Private, psk, current.Meetings, m.exit6(view, me), current.Paths)
 	before, _ := os.ReadFile(m.path(network.ConfigPath))
 	if err := m.write(network.ConfigPath, []byte(config), 0o600); err != nil {
 		return err
@@ -428,6 +429,24 @@ func (m *Mesh) putHosts(saved []byte) error {
 		return nil
 	}
 	return m.write(network.HostsPath, saved, 0o644)
+}
+
+func (m *Mesh) Names() map[string]string {
+	names := map[string]string{}
+	current, err := m.load()
+	if err != nil {
+		log.Printf("private network: the names cannot be read: %v", err)
+		return names
+	}
+	if !current.Joined || current.Document == nil {
+		return names
+	}
+	for _, entry := range m.view(current).Members {
+		if !entry.Cut {
+			names[network.DNSName(entry.Name)+".kry"] = entry.Address
+		}
+	}
+	return names
 }
 
 func (m *Mesh) writeHosts(members []network.Member) error {
@@ -555,7 +574,7 @@ func (m *Mesh) staged(ctx context.Context, current record) record {
 	if current.Document == nil {
 		current.Document = &current.Next.Document
 	}
-	for _, port := range relayPorts(current.Next.Document, me) {
+	for _, port := range relayPorts(current.Next.Document, me, nil) {
 		if !slices.Contains(current.Relays, port) {
 			current.Relays = append(current.Relays, port)
 		}

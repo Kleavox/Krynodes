@@ -5,6 +5,7 @@ import type { Env, KrynodesApp, KrynodesContext } from "../env";
 import {
   announce,
   onlineNodes,
+  pathRows,
   pushDocument,
   refreshLinks,
 } from "../fleet/client";
@@ -410,6 +411,10 @@ export function registerNetworkRoutes(app: KrynodesApp): void {
       })),
     });
   });
+
+  app.get("/api/network/paths", async (context) =>
+    context.json({ paths: await pathRows(context.env) }),
+  );
 
   app.get("/api/network/current", async (context) => {
     const db = context.env.DB;

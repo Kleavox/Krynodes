@@ -1,5 +1,6 @@
 import {
   DEFAULT_RULE,
+  dnsName,
   IPV4,
   links,
   NETWORK,
@@ -11,7 +12,13 @@ import {
   type NetworkRule,
 } from "@krynodes/protocol";
 
-import type { FleetNode, JoinRequest, LaptopCode, NetworkView } from "../types";
+import type {
+  FleetNode,
+  JoinRequest,
+  LaptopCode,
+  NetworkView,
+  PathRow,
+} from "../types";
 import { metricText } from "./format";
 import { ApiError } from "./http";
 import { failure } from "./passkeys";
@@ -352,6 +359,10 @@ export function memberRow(
   };
 }
 
+export const memberName = (
+  member: Pick<NetworkView["members"][number], "name" | "state">,
+) => (member.state === "leaving" ? null : `${dnsName(member.name)}.kry`);
+
 const REFUSALS: Record<string, string> = {
   VERSION_NOT_NEXT: "Someone changed the network meanwhile. Open it again.",
   KEY_CHANGED:
@@ -434,3 +445,62 @@ export const testPeers = (view: Pick<NetworkView, "members">, node: string) =>
 
 export const requestCount = (nodes: Pick<FleetNode, "request">[] | undefined) =>
   nodes?.filter((node) => node.request === "requested").length ?? 0;
+
+export const NO_PATH_NOTE =
+  "No server could carry it. A server whose firewall lets UDP 51820–52175 in can.";
+
+export const needsNoPathNote = (self: string, rows: PathRow[] | undefined) =>
+  rows?.some(
+    (row) =>
+      row.managed && row.state === "none" && (row.a === self || row.b === self),
+  ) ?? false;
+
+export function pathLine(
+  row: Pick<PathRow, "a" | "b"> & Partial<Pick<PathRow, "state" | "via">>,
+  self: string,
+  names: ReadonlyMap<string, string>,
+): string {
+  const peer = names.get(row.a === self ? row.b : row.a) ?? "--";
+  const via = (row.via && names.get(row.via)) || "--";
+  const text = {
+    direct: "Direct",
+    trying: "Trying direct",
+    relay: `Via ${via}`,
+    none: "No path",
+  };
+  return `${peer}: ${row.state ? text[row.state] : "--"}`;
+}
+
+const linkable = (one: Pick<NetworkView["members"][number], "kind">) =>
+  ({ kind: one.kind === "laptop" ? "laptop" : undefined }) as Parameters<
+    typeof links
+  >[0];
+
+export function pathLines(
+  view: Pick<NetworkView, "members">,
+  self: string,
+  rows: PathRow[] | undefined,
+): string[] {
+  const names = new Map(view.members.map((one) => [one.node, one.name]));
+  const me = view.members.find((one) => one.node === self);
+  return view.members
+    .filter(
+      (one) =>
+        one.node !== self &&
+        (rows === undefined ||
+          (me !== undefined &&
+            one.state !== "leaving" &&
+            links(linkable(me), linkable(one)))),
+    )
+    .map((peer) =>
+      pathLine(
+        rows?.find(
+          (row) =>
+            (row.a === self && row.b === peer.node) ||
+            (row.b === self && row.a === peer.node),
+        ) ?? { a: self, b: peer.node },
+        self,
+        names,
+      ),
+    );
+}

@@ -24,15 +24,18 @@ const (
 	Keepalive      = 25
 	AnswerSeconds  = 180
 	maxMembers     = 32
+	maxHints       = 32
 	laptopKind     = "laptop"
 )
 
 var (
-	pool     = netip.MustParsePrefix("10.88.0.0/16")
-	nodeID   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	blob     = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	sealKey  = regexp.MustCompile(`^[A-Za-z0-9_-]{87}$`)
-	ErrLeave = errors.New("this server is no longer in the private network")
+	pool        = netip.MustParsePrefix("10.88.0.0/16")
+	tunnel6     = netip.MustParsePrefix(pool6)
+	thisNetwork = netip.MustParsePrefix("0.0.0.0/8")
+	nodeID      = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	blob        = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	sealKey     = regexp.MustCompile(`^[A-Za-z0-9_-]{87}$`)
+	ErrLeave    = errors.New("this server is no longer in the private network")
 )
 
 type Member struct {
@@ -393,6 +396,85 @@ func DefaultMeeting(document Document) string {
 		}
 	}
 	return found
+}
+
+type Path struct {
+	Node     string
+	Endpoint string
+}
+
+type Carry struct {
+	Port int    `json:"port"`
+	A    string `json:"a"`
+	B    string `json:"b"`
+}
+
+func UsableEndpoint(text string) (netip.AddrPort, bool) {
+	endpoint, err := netip.ParseAddrPort(text)
+	if err != nil {
+		return netip.AddrPort{}, false
+	}
+	address := endpoint.Addr().Unmap()
+	if endpoint.Port() == 0 || address.Zone() != "" || !address.IsGlobalUnicast() || pool.Contains(address) || tunnel6.Contains(address) || thisNetwork.Contains(address) {
+		return netip.AddrPort{}, false
+	}
+	return netip.AddrPortFrom(address, endpoint.Port()), true
+}
+
+func CheckPaths(document Document, self string, paths []Path) map[string]string {
+	kept := map[string]string{}
+	me, ok := memberOf(document, self)
+	if !ok {
+		return kept
+	}
+	for _, path := range paths {
+		peer, ok := memberOf(document, path.Node)
+		if _, taken := kept[path.Node]; taken || !ok || peer.Node == self || peer.Cut || !Links(me, peer) {
+			continue
+		}
+		if endpoint, usable := UsableEndpoint(path.Endpoint); usable && len(kept) < maxHints {
+			kept[path.Node] = endpoint.String()
+		}
+	}
+	return kept
+}
+
+func PathList(paths map[string]string) []Path {
+	var list []Path
+	for node, endpoint := range paths {
+		list = append(list, Path{Node: node, Endpoint: endpoint})
+	}
+	return list
+}
+
+func SignedRelayPorts(document Document) map[int]bool {
+	ports := map[int]bool{}
+	for _, member := range document.Members {
+		for _, port := range member.Relay {
+			ports[port] = true
+		}
+	}
+	return ports
+}
+
+func CheckCarries(document Document, self string, carries []Carry) []Carry {
+	me, ok := memberOf(document, self)
+	if !ok || !MeetingPoint(me) {
+		return nil
+	}
+	signed := SignedRelayPorts(document)
+	var kept []Carry
+	for _, carry := range carries {
+		a, hasA := memberOf(document, carry.A)
+		b, hasB := memberOf(document, carry.B)
+		inside := carry.Port >= FirstRelayPort && carry.Port <= LastRelayPort && !signed[carry.Port]
+		between := hasA && hasB && a.Node != b.Node && !a.Cut && !b.Cut && a.Node != self && b.Node != self && Links(a, b)
+		if inside && between && !slices.ContainsFunc(kept, func(other Carry) bool { return other.Port == carry.Port }) {
+			kept = append(kept, carry)
+		}
+	}
+	slices.SortFunc(kept, func(x, y Carry) int { return x.Port - y.Port })
+	return kept[:min(len(kept), maxHints)]
 }
 
 func validIPv4(text string) bool {

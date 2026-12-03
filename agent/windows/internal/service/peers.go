@@ -1,6 +1,7 @@
 package service
 
 import (
+	"net/netip"
 	"slices"
 
 	"github.com/Kleavox/krynodes/agent/internal/network"
@@ -44,10 +45,11 @@ func meetingOf(signed network.Document, meeting string, held []string) string {
 	return network.DefaultMeeting(signed)
 }
 
-func laptopPeers(document, signed network.Document, self network.Member, meeting string, exit string, psk map[string]string) []Peer {
+func laptopPeers(document, signed network.Document, self network.Member, meeting string, exit string, psk map[string]string, paths map[string]string) []Peer {
 	var peers []Peer
 	for _, entry := range document.Members {
-		if entry.Node == self.Node || entry.Cut || !network.Links(self, entry) || (!entry.NAT && entry.Endpoint == nil) {
+		path, pathed := paths[entry.Node]
+		if entry.Node == self.Node || entry.Cut || !network.Links(self, entry) || (!entry.NAT && entry.Endpoint == nil && !pathed) {
 			continue
 		}
 		peer := Peer{
@@ -58,6 +60,9 @@ func laptopPeers(document, signed network.Document, self network.Member, meeting
 			PersistentKeepalive: network.Keepalive,
 		}
 		switch {
+		case pathed:
+			peer.Relay = entry.NAT
+			peer.Endpoint, peer.Pin = path, path
 		case entry.NAT:
 			peer.Relay = true
 			if endpoint, ok := network.RelayEndpoint(signed, meeting, self.Node, entry.Node); ok && meeting != "" {
@@ -75,4 +80,22 @@ func laptopPeers(document, signed network.Document, self network.Member, meeting
 		peers = append(peers, peer)
 	}
 	return peers
+}
+
+func relayVia(signed, seen network.Document, endpoint string) string {
+	path, err := netip.ParseAddrPort(endpoint)
+	if err != nil || int(path.Port()) < network.FirstRelayPort || int(path.Port()) > network.LastRelayPort {
+		return ""
+	}
+	for index, entry := range signed.Members {
+		if !network.MeetingPoint(entry) {
+			continue
+		}
+		for _, text := range []string{*entry.Endpoint, *seen.Members[index].Endpoint} {
+			if host, err := netip.ParseAddrPort(text); err == nil && host.Addr().Unmap() == path.Addr().Unmap() {
+				return entry.Name
+			}
+		}
+	}
+	return ""
 }

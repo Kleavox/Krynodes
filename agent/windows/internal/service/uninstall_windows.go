@@ -138,7 +138,7 @@ func (remover) RemoveFirewall() error {
 }
 
 func (remover) RemoveNRPT() error {
-	return tunnel.RemoveNRPT()
+	return errors.Join(tunnel.RemoveNRPT(), tunnel.RemoveNames())
 }
 
 func (remover) RemoveRunEntry() error {

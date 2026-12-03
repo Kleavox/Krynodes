@@ -483,3 +483,123 @@ func TestTheAddedRulesGoWhenExitGoesOff(t *testing.T) {
 		t.Fatalf("with nothing added: write %+v, remove %q", write, remove)
 	}
 }
+
+var names = nrptRule{Key: "Krynodes names", Policy: Policy{Name: []string{".kry"}, Servers: "10.88.0.10", ConfigOptions: 8, Version: 2}}
+
+func TestTheNamesRuleSendsOnlyKryToTheTunnelAddress(t *testing.T) {
+	policy, on := Names("10.88.0.10")
+	if !on || !reflect.DeepEqual(policy, names.Policy) {
+		t.Fatalf("policy %+v %v", policy, on)
+	}
+	if namesName != names.Key {
+		t.Fatalf("the names rule is keyed %q", namesName)
+	}
+	exit, _ := NRPT(Build(laptop(true, false), home))
+	if reflect.DeepEqual(policy.Name, exit.Name) || slices.Contains(policy.Name, ".") || policy.Servers != "10.88.0.10" {
+		t.Fatalf("the names rule reaches past .kry or past the tunnel's own address: %+v", policy)
+	}
+	for _, address := range []string{"", "not an address", "fd00::1"} {
+		if got, on := Names(address); on || len(got.Name) != 0 {
+			t.Fatalf("a names rule for %q: %+v", address, got)
+		}
+	}
+	other, _ := Names("10.88.0.11")
+	if other.Servers != "10.88.0.11" || !slices.Equal(other.Name, []string{".kry"}) {
+		t.Fatalf("the rule did not follow the address: %+v", other)
+	}
+}
+
+func TestTurningTheExitOffKeepsTheNamesRule(t *testing.T) {
+	existing := []nrptRule{exitRule, tailscale, split, added, names, unknown}
+	for _, exit := range []bool{false, true} {
+		write, remove := nrptChanges(exit, existing)
+		if slices.Contains(remove, names.Key) || slices.ContainsFunc(write, func(rule nrptRule) bool { return rule.Key == names.Key }) {
+			t.Fatalf("exit %v touches the names rule: write %+v, remove %q", exit, write, remove)
+		}
+	}
+	if _, remove := nrptChanges(false, existing); !slices.Equal(remove, []string{added.Key}) {
+		t.Fatalf("remove %q", remove)
+	}
+	if names.Key == nrptName || strings.HasPrefix(names.Key, nrptPrefix) {
+		t.Fatalf("RemoveNRPT's keys %q and %q reach the names rule %q", nrptName, nrptPrefix, names.Key)
+	}
+}
+
+func TestAnotherVPNsRulesAreNotCopiedIntoNames(t *testing.T) {
+	existing := []nrptRule{exitRule, tailscale, split, unknown, names}
+	write, _ := nrptChanges(true, existing)
+	if !reflect.DeepEqual(write, []nrptRule{added}) {
+		t.Fatalf("write %+v", write)
+	}
+	for _, rule := range otherVPNRules(existing) {
+		if slices.Contains(rule.Name, ".kry") || strings.Contains(rule.Servers, names.Servers) {
+			t.Fatalf("the names rule was copied: %+v", rule)
+		}
+	}
+	policy, _ := Names("10.88.0.10")
+	if strings.Contains(policy.Servers, "100.100.100.100") || slices.Contains(policy.Name, ".ts.net") {
+		t.Fatalf("another VPN's rule leaked into the names rule: %+v", policy)
+	}
+}
+
+func TestTheNamesRuleIsNotTreatedAsAnotherVPN(t *testing.T) {
+	if !ours(names) {
+		t.Fatal("the names rule is not ours")
+	}
+	catchAll := nrptRule{Key: names.Key, Policy: Policy{Name: []string{"."}, Servers: "100.100.100.100"}}
+	if got := otherVPNRules([]nrptRule{catchAll, names}); len(got) != 0 {
+		t.Fatalf("rules %+v", got)
+	}
+}
+
+func TestTheNamesRuleWaitsForTheTunnelToHoldItsAddress(t *testing.T) {
+	held := []netip.Prefix{netip.MustParsePrefix("10.88.0.10/32"), netip.MustParsePrefix("fd00::10/128")}
+	if got, on := namesFor("10.88.0.10", held); !on || !reflect.DeepEqual(got, names.Policy) {
+		t.Fatalf("a held address: %+v %v", got, on)
+	}
+	for _, c := range []struct {
+		address string
+		held    []netip.Prefix
+	}{
+		{"10.88.0.10", nil},
+		{"10.88.0.11", held},
+		{"", held},
+		{"not an address", held},
+		{"fd00::10", held},
+	} {
+		if got, on := namesFor(c.address, c.held); on || len(got.Name) != 0 {
+			t.Fatalf("a rule for %q with %v held: %+v", c.address, c.held, got)
+		}
+	}
+}
+
+func TestTheNamesRuleIsWrittenKeptAndRemovedWithTheAddressTheTunnelHolds(t *testing.T) {
+	oldHeld := []netip.Prefix{netip.MustParsePrefix("10.88.0.10/32")}
+	newHeld := []netip.Prefix{netip.MustParsePrefix("10.88.0.11/32")}
+	had := names.Policy
+	moved := Policy{Name: []string{".kry"}, Servers: "10.88.0.11", ConfigOptions: 8, Version: 2}
+	for _, c := range []struct {
+		what    string
+		address string
+		held    []netip.Prefix
+		had     *Policy
+		write   *Policy
+		remove  bool
+	}{
+		{"nothing held, no rule", "10.88.0.10", nil, nil, nil, false},
+		{"held, no rule", "10.88.0.10", oldHeld, nil, &names.Policy, false},
+		{"held, the same rule", "10.88.0.10", oldHeld, &had, nil, false},
+		{"the address changed and the old one is still held", "10.88.0.11", oldHeld, &had, nil, false},
+		{"the address changed and the new one is held", "10.88.0.11", newHeld, &had, &moved, false},
+		{"the address changed and neither is held", "10.88.0.11", nil, &had, nil, true},
+		{"the rule's address is no longer held", "10.88.0.10", newHeld, &had, nil, true},
+		{"the address is gone, the old one still held", "", oldHeld, &had, nil, true},
+		{"the address is not IPv4", "fd00::10", oldHeld, &had, nil, true},
+		{"no address and no rule", "", nil, nil, nil, false},
+	} {
+		write, remove := namesStep(c.address, c.held, c.had)
+		if !reflect.DeepEqual(write, c.write) || remove != c.remove {
+			t.Errorf("%s: write %+v, remove %v; want write %+v, remove %v", c.what, write, remove, c.write, c.remove)
+		}
+	}
+}

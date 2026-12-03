@@ -60,18 +60,21 @@ describe("the exit node", () => {
     expect(labels(s1)).toEqual([
       "Exit Node for Laptops",
       "Test Link",
+      "Paths",
       "New Keys",
       "Remove from Network",
     ]);
     expect(labels(s2)).toEqual([
       "Test Link",
+      "Paths",
       "New Keys",
       "Remove from Network",
     ]);
-    expect(labels(l1)).toEqual(["Remove from Network"]);
+    expect(labels(l1)).toEqual(["Paths", "Remove from Network"]);
     expect(labels(s2, S2)).toEqual([
       "Exit Node for Laptops",
       "Test Link",
+      "Paths",
       "New Keys",
       "Remove from Network",
     ]);
@@ -79,7 +82,7 @@ describe("the exit node", () => {
       memberActions(s1, undefined)
         .filter((item) => !item.disabled)
         .map((item) => item.label),
-    ).toEqual(["Test Link", "Remove from Network"]);
+    ).toEqual(["Test Link", "Paths", "Remove from Network"]);
     expect(
       memberActions(s1, undefined)
         .filter((item) => item.disabled)
