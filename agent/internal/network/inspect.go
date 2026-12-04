@@ -28,13 +28,15 @@ type Other struct {
 }
 
 type Inspect struct {
-	Kernel Kernel   `json:"kernel"`
-	Tools  bool     `json:"tools"`
-	Used   []string `json:"used"`
-	Others []Other  `json:"others"`
-	Port   *int     `json:"port"`
-	MTU    *int     `json:"mtu"`
-	taken  []int
+	Kernel   Kernel   `json:"kernel"`
+	Tools    bool     `json:"tools"`
+	Iptables bool     `json:"iptables"`
+	Used     []string `json:"used"`
+	Others   []Other  `json:"others"`
+	Port     *int     `json:"port"`
+	MTU      *int     `json:"mtu"`
+	Public   *string  `json:"public"`
+	taken    []int
 }
 
 func (i Inspect) Free(port int) bool {
@@ -59,8 +61,12 @@ func exists(root, name string) bool {
 	return err == nil
 }
 
+func installed(root, tool string) bool {
+	return slices.ContainsFunc([]string{"/usr/sbin/", "/usr/bin/", "/sbin/", "/bin/"}, func(dir string) bool { return exists(root, dir+tool) })
+}
+
 func Read(ctx context.Context, root string, run Runner) Inspect {
-	found := Inspect{Kernel: kernel(ctx, root, run), Tools: exists(root, "/usr/bin/wg") || exists(root, "/usr/sbin/wg"), Used: []string{}, Others: []Other{}}
+	found := Inspect{Kernel: kernel(ctx, root, run), Tools: exists(root, "/usr/bin/wg") || exists(root, "/usr/sbin/wg"), Iptables: !slices.ContainsFunc([]string{"iptables", "ip6tables", "iptables-restore", "ip6tables-restore"}, func(tool string) bool { return !installed(root, tool) }), Used: []string{}, Others: []Other{}}
 	var links []link
 	if output, _, err := run(ctx, "ip", "-d", "-j", "addr", "show"); err == nil {
 		json.Unmarshal(output, &links)
@@ -107,7 +113,10 @@ func Read(ctx context.Context, root string, run Runner) Inspect {
 	} else if port, err := FreePort(taken); err == nil {
 		found.Port = &port
 	}
-	found.MTU = uplinkMTU(ctx, run, links)
+	v4 := uplinks(ctx, run, "-j")
+	v6 := uplinks(ctx, run, "-j", "-6")
+	found.MTU = uplinkMTU(links, v4, v6)
+	found.Public = publicAddress(links, v4)
 	return found
 }
 
@@ -171,24 +180,49 @@ func udpPorts(ctx context.Context, run Runner) []int {
 	return ports
 }
 
-func uplinkMTU(ctx context.Context, run Runner, links []link) *int {
+func uplinks(ctx context.Context, run Runner, family ...string) map[string]bool {
 	devices := map[string]bool{}
-	for _, family := range [][]string{{"-j"}, {"-j", "-6"}} {
-		output, _, err := run(ctx, "ip", append(family, "route", "show", "default")...)
-		if err != nil {
+	output, _, err := run(ctx, "ip", append(family, "route", "show", "default")...)
+	if err != nil {
+		return devices
+	}
+	var routes []struct {
+		Device string `json:"dev"`
+	}
+	json.Unmarshal(output, &routes)
+	for _, route := range routes {
+		devices[route.Device] = true
+	}
+	return devices
+}
+
+var notPublic = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+}
+
+func publicAddress(links []link, devices map[string]bool) *string {
+	for _, entry := range links {
+		if !devices[entry.Name] {
 			continue
 		}
-		var routes []struct {
-			Device string `json:"dev"`
-		}
-		json.Unmarshal(output, &routes)
-		for _, route := range routes {
-			devices[route.Device] = true
+		for _, address := range entry.Addresses {
+			found, err := netip.ParseAddr(address.Local)
+			if address.Family != "inet" || err != nil || !found.Is4() || !found.IsGlobalUnicast() || found.IsPrivate() || slices.ContainsFunc(notPublic, func(prefix netip.Prefix) bool { return prefix.Contains(found) }) {
+				continue
+			}
+			text := found.String()
+			return &text
 		}
 	}
+	return nil
+}
+
+func uplinkMTU(links []link, families ...map[string]bool) *int {
 	var smallest *int
 	for _, entry := range links {
-		if devices[entry.Name] && entry.MTU > 0 && (smallest == nil || entry.MTU < *smallest) {
+		up := slices.ContainsFunc(families, func(devices map[string]bool) bool { return devices[entry.Name] })
+		if up && entry.MTU > 0 && (smallest == nil || entry.MTU < *smallest) {
 			mtu := entry.MTU
 			smallest = &mtu
 		}

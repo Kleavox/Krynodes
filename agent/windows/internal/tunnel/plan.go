@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -281,4 +282,102 @@ func NRPT(plan Plan) (Policy, bool) {
 		servers[index] = server.String()
 	}
 	return Policy{Name: []string{"."}, Servers: strings.Join(servers, ";"), ConfigOptions: 8, Version: 2}, true
+}
+
+func Names(address string) (Policy, bool) {
+	own, err := netip.ParseAddr(address)
+	if err != nil || !own.Is4() {
+		return Policy{}, false
+	}
+	return Policy{Name: []string{".kry"}, Servers: own.String(), ConfigOptions: 8, Version: 2}, true
+}
+
+func namesFor(address string, held []netip.Prefix) (Policy, bool) {
+	own, err := netip.ParseAddr(address)
+	if err != nil || !slices.Contains(held, netip.PrefixFrom(own, 32)) {
+		return Policy{}, false
+	}
+	return Names(address)
+}
+
+func namesStep(address string, held []netip.Prefix, had *Policy) (write *Policy, remove bool) {
+	if want, on := namesFor(address, held); on {
+		if had != nil && reflect.DeepEqual(*had, want) {
+			return nil, false
+		}
+		return &want, false
+	}
+	if had == nil {
+		return nil, false
+	}
+	if _, valid := Names(address); !valid {
+		return nil, true
+	}
+	_, kept := namesFor(had.Servers, held)
+	return nil, !kept
+}
+
+const (
+	nrptName   = "Krynodes"
+	nrptPrefix = "Krynodes for "
+	namesName  = "Krynodes names"
+)
+
+var vpnSuffixes = map[string]string{
+	"100.100.100.100":    ".ts.net",
+	"fd7a:115c:a1e0::53": ".ts.net",
+}
+
+type nrptRule struct {
+	Key string
+	Policy
+}
+
+func ours(rule nrptRule) bool {
+	return rule.Key == nrptName || rule.Key == namesName || strings.HasPrefix(rule.Key, nrptPrefix)
+}
+
+func otherVPNRules(existing []nrptRule) []nrptRule {
+	var rules []nrptRule
+	for _, rule := range existing {
+		if ours(rule) || !slices.Contains(rule.Name, ".") {
+			continue
+		}
+		var names, servers []string
+		for server := range strings.SplitSeq(rule.Servers, ";") {
+			server = strings.TrimSpace(server)
+			suffix, known := vpnSuffixes[server]
+			if !known {
+				continue
+			}
+			servers = append(servers, server)
+			if !slices.Contains(names, suffix) {
+				names = append(names, suffix)
+			}
+		}
+		if len(names) > 0 {
+			rules = append(rules, nrptRule{Key: nrptPrefix + rule.Key, Policy: Policy{Name: names, Servers: strings.Join(servers, ";"), ConfigOptions: 8, Version: 2}})
+		}
+	}
+	return rules
+}
+
+func nrptChanges(exit bool, existing []nrptRule) (write []nrptRule, remove []string) {
+	var want []nrptRule
+	if exit {
+		want = otherVPNRules(existing)
+	}
+	for _, rule := range existing {
+		if strings.HasPrefix(rule.Key, nrptPrefix) && !slices.ContainsFunc(want, func(wanted nrptRule) bool { return wanted.Key == rule.Key }) {
+			remove = append(remove, rule.Key)
+		}
+	}
+	for _, rule := range want {
+		if !slices.ContainsFunc(existing, func(had nrptRule) bool {
+			return had.Key == rule.Key && slices.Equal(had.Name, rule.Name) && had.Servers == rule.Servers
+		}) {
+			write = append(write, rule)
+		}
+	}
+	return write, remove
 }

@@ -7,7 +7,7 @@
       "ignoreDependencies": ["@krynodes/app"]
     },
     "app": {
-      "ignore": ["src/components/ui/**"]
+      "entry": ["src/main.tsx", "src/components/ui/**"]
     }
   },
   "ignoreDependencies": ["wrangler"]

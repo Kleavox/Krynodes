@@ -1,1932 +1,2069 @@
-import type { AgentHeartbeat, CheckResult } from "@krynodes/protocol";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { Env } from "../env";
-import { createBatch, deliverActions } from "../actions/store";
-import { FakeSocket, FakeStorage } from "../test/hub";
-import { seedCheck, seedNode } from "../test/seed";
-import { createTestDb } from "../test/sqlite-d1";
-import { FleetHub } from "./hub";
+import { freshDb } from "../test/db";
+import { type FakeSocket, hubHarness } from "../test/hub";
+import { PUNCH_FOR_MS, RELAY_PROVE_MS, STUCK_AFTER_MS, pairKey } from "./paths";
 
-const NODE = "11111111-1111-4111-8111-111111111111";
-const CHECK = "22222222-2222-4222-8222-222222222222";
-const WINDOW = 300_000;
-const BASE = Math.floor(Date.parse("2026-10-01T08:00:00Z") / WINDOW) * WINDOW;
+const SEAL =
+  "BKjpRA_slHw4x3NdGJcyQ75R9_DQQtbaWv1M8JLZI1Y0jhyDrnX9kl3a9IjqweVG1-weFpLFHMr0nXfvK_uB2Iw";
 
-const heartbeat = (
-  cpu: number,
-  results: CheckResult[] = [],
-): AgentHeartbeat => ({
-  nodeId: NODE,
+const hello = {
+  type: "hello",
+  v: 1,
+  version: "0.7.94",
   hostname: "server-1",
-  operatingSystem: "linux",
-  architecture: "amd64",
-  agentVersion: "0.7.20",
-  metrics: {
-    cpuPercent: cpu,
-    memoryUsedBytes: 4,
-    memoryTotalBytes: 8,
-    diskUsedBytes: 1,
-    diskTotalBytes: 2,
-    load1: 0.5,
-    load5: 0.4,
-    load15: 0.3,
-    uptimeSeconds: 100,
-  },
-  results,
-});
+  os: "linux",
+  arch: "amd64",
+  kernel: "6.8.0-45-generic",
+  kind: "server",
+  sealKey: SEAL,
+  trust: { version: 3, core: ["Y3JlZC1jb3Jl"], access: ["Y3JlZC1jb3Jl"] },
+  network: null,
+};
 
-const result = (status: "UP" | "DOWN"): CheckResult => ({
-  checkId: CHECK,
-  status,
-  latencyMs: status === "UP" ? 30 : null,
-  message: status === "DOWN" ? "refused" : null,
-});
+const command = {
+  type: "command",
+  id: "a1",
+  kind: "host",
+  name: "server-1",
+  action: "restart",
+  signed: "c2lnbmVk",
+};
 
-function setup() {
-  const { db, sqlite } = createTestDb();
-  seedNode(sqlite, { id: NODE });
-  seedCheck(sqlite, { id: CHECK, nodeId: NODE });
-  const accepted: { ws: FakeSocket; tags: string[] }[] = [];
-  const ctx = {
-    acceptWebSocket(ws: FakeSocket, tags: string[]) {
-      accepted.push({ ws, tags });
+async function setup() {
+  const db = freshDb();
+  await db
+    .prepare(
+      "INSERT INTO nodes (id, name, agent_token_hash, enrolled_at) VALUES ('n1', 'server-1', 'h1', '2026-11-22T00:00:00.000Z')",
+    )
+    .run();
+  await db
+    .prepare(
+      "INSERT INTO actions (id, node_id, kind, name, action, title, status, created_at) VALUES ('a1', 'n1', 'host', 'server-1', 'restart', 'Restart server-1', 'sent', '2026-11-22T00:00:00.000Z')",
+    )
+    .run();
+  const writes: string[] = [];
+  const statements: string[] = [];
+  const failing = { batch: false };
+  const counted = {
+    prepare: (sql: string) => {
+      statements.push(sql);
+      if (/^\s*(INSERT|UPDATE|DELETE)/iu.test(sql)) writes.push(sql);
+      return db.prepare(sql);
     },
-    getWebSockets(tag?: string) {
-      return accepted
-        .filter(
-          (entry) =>
-            (!entry.ws.closed || entry.ws.lingers) &&
-            (!tag || entry.tags.includes(tag)),
-        )
-        .map((entry) => entry.ws);
-    },
-    getWebSocketAutoResponseTimestamp(ws: FakeSocket) {
-      return ws.pinged === null ? null : new Date(ws.pinged);
-    },
-    setWebSocketAutoResponse() {},
-    storage: new FakeStorage(),
-  };
-  const mail: { subject: string; text: string }[] = [];
-  let mailFails = false;
-  const hub = new FleetHub(
-    ctx as unknown as DurableObjectState,
-    {
-      DB: db,
-      ALERT_EMAIL: "owner@example.test",
-      FROM_EMAIL: "kry@example.test",
-      PUBLIC_ORIGIN: "https://kry.example.test",
-      EMAIL: {
-        send: async (message: { subject: string; text: string }) => {
-          if (mailFails) throw new Error("destination address not verified");
-          mail.push(message);
-        },
-      },
-    } as unknown as Env,
-  );
-  const connect = async (version: string | null = null) => {
-    const ws = new FakeSocket();
-    await hub.accept(
-      ws as unknown as WebSocket,
-      NODE,
-      "standalone",
-      60,
-      version,
-    );
-    return ws;
-  };
-  let requests = 0;
-  const send = (ws: FakeSocket, at: number, beat: AgentHeartbeat) => {
-    vi.setSystemTime(at);
-    requests += 1;
-    return hub.webSocketMessage(
-      ws as unknown as WebSocket,
-      JSON.stringify({ id: requests, type: "heartbeat", heartbeat: beat }),
-    );
-  };
-  const node = () =>
-    sqlite
-      .prepare("SELECT last_seen_at, cpu_percent FROM nodes WHERE id = ?")
-      .get(NODE) as {
-      last_seen_at: string;
-      cpu_percent: number;
-    };
-  const windows = () =>
-    sqlite
-      .prepare(
-        "SELECT window_start, samples, cpu_percent, checks FROM node_windows ORDER BY window_start",
-      )
-      .all() as {
-      window_start: string;
-      samples: number;
-      cpu_percent: number;
-      checks: string;
-    }[];
-  const changes = () =>
-    (sqlite.prepare("SELECT total_changes() AS n").get() as { n: number }).n;
-  return {
-    db,
-    sqlite,
-    hub,
-    accepted,
-    connect,
-    send,
-    node,
-    windows,
-    changes,
-    mail,
-    failMail: (on: boolean) => {
-      mailFails = on;
-    },
-    storage: ctx.storage,
-  };
+    batch: (statements: Parameters<D1Database["batch"]>[0]) =>
+      failing.batch
+        ? Promise.reject(new Error("D1 is away"))
+        : db.batch(statements),
+  } as unknown as D1Database;
+  return { db, writes, statements, failing, ...hubHarness(counted) };
 }
 
-class AutoResponse {
-  request: string;
-  response: string;
-  constructor(request: string, response: string) {
-    this.request = request;
-    this.response = response;
-  }
-}
+const post = (path: string, body: unknown) =>
+  new Request(`https://fleet${path}`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
 
-beforeEach(() => {
-  vi.useFakeTimers({ now: BASE, toFake: ["Date"] });
-  vi.stubGlobal("WebSocketRequestResponsePair", AutoResponse);
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
+afterEach(() => vi.useRealTimers());
 
 describe("FleetHub", () => {
-  it("answers a heartbeat and writes the server row once per connection", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    expect(t.accepted[0]?.tags).toEqual([NODE]);
-    await t.send(ws, BASE + 5_000, heartbeat(10, [result("UP")]));
-    expect(ws.replies()[0]).toMatchObject({
-      type: "heartbeat",
-      response: { ok: true, intervalSeconds: 60 },
-    });
-    expect(t.node()).toMatchObject({ cpu_percent: 10 });
-    expect(t.windows()).toEqual([]);
-    const before = t.changes();
-    await t.send(ws, BASE + 65_000, heartbeat(30, [result("UP")]));
-    expect(t.changes() - before).toBe(0);
-    expect(ws.replies()).toHaveLength(2);
+  it("answers pings without waking", async () => {
+    const { autoResponses } = await setup();
+    expect(autoResponses).toEqual([{ request: "ping", response: "pong" }]);
   });
 
-  it("holds the denials in memory, out of the stored beat and of D1", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10));
-    const denials = {
-      count: 2,
-      lines: [
-        {
-          at: "2026-10-01T07:59:00Z",
-          program: "cat",
-          wanted: "read shadow",
-          stack: "panel",
-        },
-      ],
-    };
-    const before = t.changes();
-    await t.send(ws, BASE + 65_000, { ...heartbeat(10), denials });
-    expect(t.changes() - before).toBe(0);
+  it("hello writes facts once and not again when nothing changed", async () => {
+    const { db, writes, connect, say } = await setup();
+    const ws = connect("n1");
+    await say(ws, hello);
+    expect(writes).toHaveLength(2);
     expect(
-      (ws.deserializeAttachment() as { beat: Record<string, unknown> }).beat,
-    ).not.toHaveProperty("denials");
-    const served = (await (
-      await t.hub.fetch(new Request(`https://fleet/denials?node=${NODE}`))
-    ).json()) as unknown;
-    expect(served).toEqual({ ...denials, at: BASE + 65_000 });
-    const unknown = await t.hub.fetch(
-      new Request("https://fleet/denials?node=someone-else"),
-    );
-    expect(await unknown.json()).toBeNull();
-    await t.send(ws, BASE + 125_000, heartbeat(10));
-    const forgotten = await t.hub.fetch(
-      new Request(`https://fleet/denials?node=${NODE}`),
-    );
-    expect(await forgotten.json()).toBeNull();
+      await db
+        .prepare(
+          "SELECT hostname, os, arch, kernel, version, seal_key, last_seen_at IS NOT NULL AS seen FROM nodes WHERE id = 'n1'",
+        )
+        .first(),
+    ).toEqual({
+      hostname: "server-1",
+      os: "linux",
+      arch: "amd64",
+      kernel: "6.8.0-45-generic",
+      version: "0.7.94",
+      seal_key: SEAL,
+      seen: 1,
+    });
+    expect(
+      await db
+        .prepare(
+          "SELECT version, core, access FROM node_trust WHERE node_id = 'n1'",
+        )
+        .first(),
+    ).toEqual({
+      version: 3,
+      core: '["Y3JlZC1jb3Jl"]',
+      access: '["Y3JlZC1jb3Jl"]',
+    });
+
+    await say(ws, hello);
+    await say(connect("n1"), hello);
+    expect(writes).toHaveLength(2);
+
+    await say(connect("n1"), { ...hello, kernel: "6.8.0-46-generic" });
+    expect(writes).toHaveLength(3);
   });
 
-  it("reads a server's checks once, again after a poke, a status change or ten minutes", async () => {
-    const t = setup();
-    const reads: string[] = [];
-    const prepare = t.sqlite.prepare.bind(t.sqlite);
-    t.sqlite.prepare = ((sql: string) => {
-      if (/FROM checks WHERE node_id/u.test(sql)) reads.push(sql);
-      return prepare(sql);
-    }) as typeof t.sqlite.prepare;
-    const ws = await t.connect();
-    await t.send(ws, BASE + 1_000, heartbeat(10, [result("UP")]));
-    reads.length = 0;
-    for (let beat = 0; beat < 10; beat += 1) {
-      await t.send(
-        ws,
-        BASE + 5_000 + beat * 60_000,
-        heartbeat(10, [result("UP")]),
-      );
-    }
-    expect(reads).toHaveLength(1);
-    await t.hub.fetch(
-      new Request("https://fleet/poke", {
-        method: "POST",
-        body: JSON.stringify({ nodeIds: [NODE] }),
-      }),
-    );
-    await t.send(ws, BASE + 605_000, heartbeat(10, [result("UP")]));
-    expect(reads).toHaveLength(2);
-    await t.send(ws, BASE + 665_000, heartbeat(10, [result("DOWN")]));
-    expect(reads).toHaveLength(2);
-    await t.send(ws, BASE + 725_000, heartbeat(10, [result("UP")]));
-    expect(reads).toHaveLength(3);
-    await t.send(ws, BASE + 785_000, heartbeat(10, [result("UP")]));
-    await t.send(ws, BASE + 845_000, heartbeat(10, [result("UP")]));
-    expect(reads).toHaveLength(4);
-    await t.send(ws, BASE + 1_385_000, heartbeat(10, [result("UP")]));
-    expect(reads).toHaveLength(5);
+  it("writes last_seen_at again after ten minutes", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-11-22T08:00:00.000Z") });
+    const { writes, connect, say } = await setup();
+    const ws = connect("n1");
+    await say(ws, { ...hello, trust: null });
+    vi.setSystemTime(Date.parse("2026-11-22T08:09:00.000Z"));
+    await say(ws, { ...hello, trust: null });
+    expect(writes).toHaveLength(1);
+    vi.setSystemTime(Date.parse("2026-11-22T08:10:00.000Z"));
+    await say(ws, { ...hello, trust: null });
+    expect(writes).toHaveLength(2);
   });
 
-  it("writes one averaged history row when the next window starts", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10, [result("UP")]));
-    await t.send(ws, BASE + 65_000, heartbeat(30, [result("DOWN")]));
-    await t.send(ws, BASE + WINDOW + 5_000, heartbeat(50, [result("UP")]));
-    expect(t.windows()).toEqual([
-      {
-        window_start: new Date(BASE).toISOString(),
-        samples: 2,
-        cpu_percent: 20,
-        checks: JSON.stringify({ [CHECK]: ["DOWN", null, "refused"] }),
+  it("a command reaches the node's socket", async () => {
+    const { connect, hub } = await setup();
+    const ws = connect("n1");
+    const other = connect("n2");
+    const response = await hub.fetch(
+      post("/command", { nodeId: "n1", command }),
+    );
+    expect(response.status).toBe(200);
+    expect(ws.replies()).toEqual([command]);
+    expect(other.sent).toEqual([]);
+  });
+
+  it("a command that carries the largest save reaches the node's socket whole", async () => {
+    const { connect, hub } = await setup();
+    const ws = connect("n1");
+    const part = "A".repeat(4096);
+    const signed = JSON.stringify({
+      grant: {
+        grant: part,
+        credentialId: part,
+        authenticatorData: part,
+        clientDataJSON: part,
+        signature: part,
       },
+      command: "A".repeat(147456),
+      signature: part,
+    });
+    const large = {
+      ...command,
+      kind: "stack",
+      name: "web",
+      action: "create",
+      signed,
+    };
+    const response = await hub.fetch(
+      post("/command", { nodeId: "n1", command: large }),
+    );
+    expect(response.status).toBe(200);
+    expect(ws.replies()).toEqual([large]);
+  });
+
+  it("a command for a node with no socket is OFFLINE", async () => {
+    const { connect, hub } = await setup();
+    connect("n1").close(1001, "gone");
+    const response = await hub.fetch(
+      post("/command", { nodeId: "n1", command }),
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ code: "OFFLINE" });
+  });
+
+  it("refuses a command that is not one", async () => {
+    const { connect, hub } = await setup();
+    connect("n1");
+    const response = await hub.fetch(
+      post("/command", { nodeId: "n1", command: { type: "ack", id: "a1" } }),
+    );
+    expect(response.status).toBe(400);
+  });
+
+  it("drop closes the node's sockets and no other", async () => {
+    const { connect, hub } = await setup();
+    const first = connect("n1");
+    const other = connect("n2");
+    const response = await hub.fetch(post("/drop", { nodeId: "n1" }));
+    expect(response.status).toBe(204);
+    expect(first.closed).toEqual({ code: 4001, reason: "removed" });
+    expect(other.closed).toBeNull();
+  });
+
+  it("a stored document goes to online members that have not applied it", async () => {
+    const { db, connect, hub } = await setup();
+    for (const [id, state, applied] of [
+      ["n2", "in", 1],
+      ["n3", "leaving", 1],
+      ["n4", "in", 2],
+      ["n5", "in", 1],
+      ["n6", "requested", 0],
+    ] as const) {
+      await db
+        .prepare(
+          "INSERT INTO nodes (id, name, agent_token_hash, enrolled_at) VALUES (?1, ?1, ?1, '2026-11-22T00:00:00.000Z')",
+        )
+        .bind(id)
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO network_members (node_id, state, applied, since) VALUES (?1, ?2, ?3, '2026-11-22T00:00:00.000Z')",
+        )
+        .bind(id, state, applied)
+        .run();
+    }
+    await db
+      .prepare(
+        "INSERT INTO network_documents (version, signed, hash, created_at) VALUES (2, 'signed-two', 'h2', '2026-11-22T00:00:00.000Z')",
+      )
+      .run();
+    const sockets = Object.fromEntries(
+      ["n2", "n3", "n4", "n6"].map((id) => [id, connect(id)]),
+    );
+    const response = await hub.fetch(post("/document", { version: 2 }));
+    expect(response.status).toBe(204);
+    const pushed = { type: "document", version: 2, signed: "signed-two" };
+    expect(sockets.n2!.replies()).toEqual([pushed]);
+    expect(sockets.n3!.replies()).toEqual([pushed]);
+    expect(sockets.n4!.sent).toEqual([]);
+    expect(sockets.n6!.sent).toEqual([]);
+    expect((await hub.fetch(post("/document", { version: 3 }))).status).toBe(
+      404,
+    );
+    expect((await hub.fetch(post("/document", { version: "2" }))).status).toBe(
+      400,
+    );
+  });
+
+  it("a late result from a removed node is closed, not stored", async () => {
+    const { db, connect, say } = await setup();
+    const ws = connect("n1");
+    await db.prepare("DELETE FROM nodes WHERE id = 'n1'").run();
+    await say(ws, {
+      type: "result",
+      id: "a1",
+      ok: true,
+      message: "Done",
+      trust: { version: 4, core: ["Y29yZQ"], access: [] },
+    });
+    expect(ws.closed?.code).toBe(4401);
+    expect(ws.sent).toEqual([]);
+    expect(
+      await db.prepare("SELECT version FROM node_trust").first(),
+    ).toBeNull();
+  });
+
+  it("a server stays online after the hub forgets its memory", async () => {
+    const harness = await setup();
+    harness.connect("n1");
+    harness.forget();
+    const response = await harness.hub.fetch(
+      new Request("https://fleet/online"),
+    );
+    expect(await response.json()).toEqual(["n1"]);
+  });
+
+  it("a second socket replaces the first", async () => {
+    const { connect, hub } = await setup();
+    const first = connect("n1");
+    const second = connect("n1");
+    expect(first.closed).toEqual({ code: 4000, reason: "replaced" });
+    expect(second.closed).toBeNull();
+    await hub.fetch(post("/command", { nodeId: "n1", command }));
+    expect(second.replies()).toEqual([command]);
+  });
+
+  it("resent result is stored once and acked twice", async () => {
+    const { db, writes, connect, watch, say } = await setup();
+    const ws = connect("n1");
+    const dashboard = watch();
+    const result = { type: "result", id: "a1", ok: true, message: "Rebooted" };
+    await say(ws, result);
+    const stored = await db
+      .prepare(
+        "SELECT status, message, finished_at FROM actions WHERE id = 'a1'",
+      )
+      .first<{ status: string; message: string; finished_at: string }>();
+    expect(stored).toMatchObject({ status: "done", message: "Rebooted" });
+    await say(ws, { ...result, ok: false, message: "Again" });
+    expect(
+      await db
+        .prepare(
+          "SELECT status, message, finished_at FROM actions WHERE id = 'a1'",
+        )
+        .first(),
+    ).toEqual(stored);
+    expect(ws.replies()).toEqual([
+      { type: "ack", id: "a1" },
+      { type: "ack", id: "a1" },
     ]);
-    expect(t.node().cpu_percent).toBe(50);
+    expect(writes.filter((sql) => sql.includes("actions"))).toHaveLength(2);
+    expect(dashboard.replies()).toEqual([
+      { type: "changed", topics: ["fleet"] },
+    ]);
   });
 
-  it("flushes the open window and the last sighting when the agent leaves", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10, [result("UP")]));
-    await t.send(ws, BASE + 65_000, heartbeat(20));
-    await t.hub.webSocketClose(ws as unknown as WebSocket);
-    expect(t.windows()).toMatchObject([{ samples: 2, cpu_percent: 15 }]);
-    expect(t.node().last_seen_at).toBe(
-      new Date(BASE + 65_000).toISOString().replace("T", " ").slice(0, 19),
-    );
+  it("a result with output clears output older than a day", async () => {
+    const { db, connect, say } = await setup();
+    const old = new Date(Date.now() - 25 * 60 * 60_000).toISOString();
+    await db
+      .prepare(
+        "INSERT INTO actions (id, node_id, kind, name, action, title, status, output, created_at) VALUES ('a0', 'n1', 'stack', 'web', 'logs', 'Logs of web', 'done', 'TOKEN=old', ?)",
+      )
+      .bind(old)
+      .run();
+    await db
+      .prepare("UPDATE actions SET created_at = ? WHERE id = 'a1'")
+      .bind(new Date().toISOString())
+      .run();
+    const ws = connect("n1");
+    await say(ws, { type: "result", id: "a1", ok: true, message: "Done" });
+    expect(
+      await db.prepare("SELECT output FROM actions WHERE id = 'a0'").first(),
+    ).toEqual({ output: "TOKEN=old" });
+    await db
+      .prepare("UPDATE actions SET status = 'sent' WHERE id = 'a1'")
+      .run();
+    await say(ws, {
+      type: "result",
+      id: "a1",
+      ok: true,
+      message: "Done",
+      output: "ready",
+    });
+    expect(
+      (
+        await db
+          .prepare("SELECT id, output FROM actions ORDER BY id")
+          .all<{ id: string; output: string | null }>()
+      ).results,
+    ).toEqual([
+      { id: "a0", output: null },
+      { id: "a1", output: "ready" },
+    ]);
   });
 
-  it("resumes the window after a reconnect, keeping an earlier failure", async () => {
-    const t = setup();
-    const first = await t.connect();
-    await t.send(first, BASE + 5_000, heartbeat(10, [result("DOWN")]));
-    await t.hub.webSocketClose(first as unknown as WebSocket);
-    const second = await t.connect();
-    await t.send(second, BASE + 125_000, heartbeat(30, [result("UP")]));
-    await t.send(second, BASE + WINDOW + 5_000, heartbeat(40, [result("UP")]));
-    expect(t.windows()[0]).toMatchObject({
-      samples: 2,
-      cpu_percent: 20,
-      checks: JSON.stringify({ [CHECK]: ["DOWN", null, "refused"] }),
+  it("a failed result is failed and its trust is stored", async () => {
+    const { db, connect, say } = await setup();
+    await say(connect("n1"), {
+      type: "result",
+      id: "a1",
+      ok: false,
+      message: "No",
+      trust: { version: 4, core: ["Y29yZQ"], access: [] },
+    });
+    expect(
+      await db.prepare("SELECT status FROM actions WHERE id = 'a1'").first(),
+    ).toEqual({ status: "failed" });
+    expect(await db.prepare("SELECT version FROM node_trust").first()).toEqual({
+      version: 4,
     });
   });
 
-  it("replaces an older connection of the same server and flushes it", async () => {
-    const t = setup();
-    const old = await t.connect();
-    await t.send(old, BASE + 5_000, heartbeat(10));
-    await t.connect();
-    expect(old.closed).toEqual({
-      code: 4000,
-      reason: "Replaced by a newer connection",
+  describe("Delete Permanently", () => {
+    const sendPurge = async (
+      inventory: object = { stacks: [], removed: [] },
+    ) => {
+      const harness = await setup();
+      const { db } = harness;
+      await db
+        .prepare(
+          "INSERT INTO nodes (id, name, agent_token_hash, enrolled_at) VALUES ('n2', 'server-2', 'h2', '2026-11-22T00:00:00.000Z')",
+        )
+        .run();
+      await db
+        .prepare(
+          "UPDATE actions SET kind = 'stack', name = 'web', action = 'purge', title = 'Delete Permanently web' WHERE id = 'a1'",
+        )
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO node_inventory (node_id, hash, body, updated_at) VALUES ('n1', 'h', ?, '2026-11-22T00:00:00.000Z')",
+        )
+        .bind(JSON.stringify(inventory))
+        .run();
+      const containers = [
+        ["n1", "web-web-1"],
+        ["n1", "web-db-1"],
+        ["n1", "web-app-1"],
+        ["n1", "roll-app-1"],
+        ["n1", "webapp-app-1"],
+        ["n1", "web-api-app-1"],
+        ["n1", "cache"],
+        ["n2", "web-web-1"],
+      ] as const;
+      await db.batch(
+        containers.flatMap(([node, container]) => [
+          db
+            .prepare(
+              "INSERT INTO checks (id, node_id, container, name, created_at) VALUES (?1, ?2, ?3, ?3, '2026-11-22T00:00:00.000Z')",
+            )
+            .bind(`${node}-${container}`, node, container),
+          db
+            .prepare(
+              "INSERT INTO check_transitions (check_id, state, at) VALUES (?1, 'up', '2026-11-22T00:00:00.000Z')",
+            )
+            .bind(`${node}-${container}`),
+        ]),
+      );
+      const left = async () =>
+        (
+          await db
+            .prepare("SELECT id FROM checks ORDER BY id")
+            .all<{ id: string }>()
+        ).results.map((row) => row.id);
+      const transitions = async () =>
+        (
+          await db
+            .prepare("SELECT COUNT(*) AS n FROM check_transitions")
+            .first<{ n: number }>()
+        )?.n;
+      return { ...harness, left, transitions };
+    };
+
+    it("a done purge takes the stack's checks and their history and no others", async () => {
+      const { connect, watch, say, left, transitions } = await sendPurge({
+        stacks: [{ project: "roll" }, { project: "web-api" }],
+        removed: [{ project: "web" }],
+        containers: [],
+      });
+      const ws = connect("n1");
+      const dashboard = watch();
+      await say(ws, { type: "result", id: "a1", ok: true, message: "Deleted" });
+      expect(await left()).toEqual([
+        "n1-cache",
+        "n1-roll-app-1",
+        "n1-web-api-app-1",
+        "n1-webapp-app-1",
+        "n2-web-web-1",
+      ]);
+      expect(await transitions()).toBe(5);
+      expect(ws.replies()).toEqual([
+        {
+          type: "checks",
+          names: ["cache", "roll-app-1", "web-api-app-1", "webapp-app-1"],
+        },
+        { type: "ack", id: "a1" },
+      ]);
+      expect(dashboard.replies()).toEqual([
+        { type: "changed", topics: ["checks"] },
+        { type: "changed", topics: ["fleet"] },
+      ]);
     });
-    expect(t.windows()).toMatchObject([{ samples: 1 }]);
+
+    it("takes a check on a container the inventory labels with the stack", async () => {
+      const { connect, say, left } = await sendPurge({
+        stacks: [{ project: "web" }],
+        removed: [],
+        containers: [{ name: "cache", project: "web" }],
+      });
+      await say(connect("n1"), {
+        type: "result",
+        id: "a1",
+        ok: true,
+        message: "Deleted",
+      });
+      expect(await left()).not.toContain("n1-cache");
+      expect(await left()).toContain("n1-roll-app-1");
+    });
+
+    it("a failed purge takes no checks", async () => {
+      const { db, connect, say, left, transitions } = await sendPurge();
+      await say(connect("n1"), {
+        type: "result",
+        id: "a1",
+        ok: false,
+        message: "No",
+      });
+      expect(await left()).toHaveLength(8);
+      expect(await transitions()).toBe(8);
+      expect(
+        await db.prepare("SELECT status FROM actions WHERE id = 'a1'").first(),
+      ).toEqual({ status: "failed" });
+    });
+
+    it("a result sent again takes nothing more and is acked again", async () => {
+      const { db, connect, say, left } = await sendPurge();
+      const ws = connect("n1");
+      const result = { type: "result", id: "a1", ok: true, message: "Deleted" };
+      await say(ws, result);
+      await db
+        .prepare(
+          "INSERT INTO checks (id, node_id, container, name, created_at) VALUES ('later', 'n1', 'web-web-1', 'web-web-1', '2026-11-22T00:00:00.000Z')",
+        )
+        .run();
+      await say(ws, result);
+      expect(await left()).toContain("later");
+      expect(ws.replies().filter((one) => one.type === "ack")).toHaveLength(2);
+      expect(
+        await db.prepare("SELECT status FROM actions WHERE id = 'a1'").first(),
+      ).toEqual({ status: "done" });
+    });
+
+    it("keeps the checks of a longer stack that waits in Removed", async () => {
+      const { connect, say, left } = await sendPurge({
+        stacks: [],
+        removed: [{ project: "web" }, { project: "web-api" }],
+      });
+      await say(connect("n1"), {
+        type: "result",
+        id: "a1",
+        ok: true,
+        message: "Deleted",
+      });
+      expect(await left()).toEqual([
+        "n1-cache",
+        "n1-roll-app-1",
+        "n1-web-api-app-1",
+        "n1-webapp-app-1",
+        "n2-web-web-1",
+      ]);
+    });
+
+    it("takes web-app-1 and web-api-app-1 when no web-api exists anywhere", async () => {
+      const { connect, say, left } = await sendPurge({
+        stacks: [{ project: "roll" }],
+        removed: [{ project: "web" }],
+      });
+      await say(connect("n1"), {
+        type: "result",
+        id: "a1",
+        ok: true,
+        message: "Deleted",
+      });
+      expect(await left()).toEqual([
+        "n1-cache",
+        "n1-roll-app-1",
+        "n1-webapp-app-1",
+        "n2-web-web-1",
+      ]);
+    });
+
+    const addCheck = (db: D1Database, node: string, container: string) =>
+      db
+        .prepare(
+          "INSERT INTO checks (id, node_id, container, name, created_at) VALUES (?1, ?2, ?3, ?3, '2026-11-22T00:00:00.000Z')",
+        )
+        .bind(`${node}-${container}`, node, container)
+        .run();
+
+    it("keeps the check of a live container the inventory lists with no stack or another stack, and takes one that is gone", async () => {
+      const { db, connect, say, left } = await sendPurge({
+        stacks: [{ project: "cache" }],
+        removed: [{ project: "web" }],
+        containers: [
+          { name: "web-proxy", project: null },
+          { name: "web-cache", project: "cache" },
+        ],
+      });
+      await addCheck(db, "n1", "web-proxy");
+      await addCheck(db, "n1", "web-cache");
+      await say(connect("n1"), {
+        type: "result",
+        id: "a1",
+        ok: true,
+        message: "Deleted",
+      });
+      expect(await left()).toEqual([
+        "n1-cache",
+        "n1-roll-app-1",
+        "n1-web-cache",
+        "n1-web-proxy",
+        "n1-webapp-app-1",
+        "n2-web-web-1",
+      ]);
+    });
+
+    it("a stack named a_b does not take the check of axb-app-1", async () => {
+      const { db, connect, say, left } = await sendPurge({
+        stacks: [],
+        removed: [{ project: "a_b" }],
+      });
+      await db.prepare("UPDATE actions SET name = 'a_b' WHERE id = 'a1'").run();
+      await addCheck(db, "n1", "axb-app-1");
+      await addCheck(db, "n1", "a_b-app-1");
+      await say(connect("n1"), {
+        type: "result",
+        id: "a1",
+        ok: true,
+        message: "Deleted",
+      });
+      expect(await left()).toContain("n1-axb-app-1");
+      expect(await left()).not.toContain("n1-a_b-app-1");
+      expect(await left()).toHaveLength(9);
+    });
+
+    const purgeNamed = async (
+      n1: { project: string; names?: string[] }[],
+      n2: { project: string; names?: string[] }[] = [],
+    ) => {
+      const harness = await sendPurge({ stacks: [], removed: n1 });
+      const { db, connect, say } = harness;
+      await db
+        .prepare(
+          "INSERT INTO node_inventory (node_id, hash, body, updated_at) VALUES ('n2', 'h', ?, '2026-11-22T00:00:00.000Z')",
+        )
+        .bind(JSON.stringify({ stacks: [], removed: n2 }))
+        .run();
+      await addCheck(db, "n1", "cache-main");
+      await addCheck(db, "n2", "cache-main");
+      await say(connect("n1"), {
+        type: "result",
+        id: "a1",
+        ok: true,
+        message: "Deleted",
+      });
+      return harness;
+    };
+
+    it("takes the check of a container the Removed stack names as its own", async () => {
+      const { left } = await purgeNamed([
+        { project: "web", names: ["cache-main", "web-app-1"] },
+      ]);
+      expect(await left()).toEqual([
+        "n1-cache",
+        "n1-roll-app-1",
+        "n1-webapp-app-1",
+        "n2-cache-main",
+        "n2-web-web-1",
+      ]);
+    });
+
+    it("falls back to the stack's prefix when the agent reports no names", async () => {
+      const { left } = await purgeNamed([{ project: "web" }]);
+      expect(await left()).toEqual([
+        "n1-cache",
+        "n1-cache-main",
+        "n1-roll-app-1",
+        "n1-webapp-app-1",
+        "n2-cache-main",
+        "n2-web-web-1",
+      ]);
+    });
+
+    it("names another node reports take no check on the node that purged", async () => {
+      const { left } = await purgeNamed(
+        [{ project: "web" }],
+        [{ project: "web", names: ["cache-main", "cache"] }],
+      );
+      expect(await left()).toContain("n1-cache-main");
+      expect(await left()).toContain("n1-cache");
+      expect(await left()).toContain("n2-cache-main");
+    });
+
+    it("a named container another stack now runs keeps its check", async () => {
+      const { connect, say, left } = await sendPurge({
+        stacks: [{ project: "cache" }],
+        removed: [{ project: "web", names: ["cache"] }],
+        containers: [{ name: "cache", project: "cache" }],
+      });
+      await say(connect("n1"), {
+        type: "result",
+        id: "a1",
+        ok: true,
+        message: "Deleted",
+      });
+      expect(await left()).toContain("n1-cache");
+    });
+
+    it("a result from another node finishes nothing and takes no checks on either node", async () => {
+      const { db, connect, say, left, transitions } = await sendPurge();
+      const ws = connect("n2");
+      await say(ws, { type: "result", id: "a1", ok: true, message: "Deleted" });
+      expect(
+        await db.prepare("SELECT status FROM actions WHERE id = 'a1'").first(),
+      ).toEqual({ status: "sent" });
+      expect(await left()).toHaveLength(8);
+      expect(await transitions()).toBe(8);
+    });
+
+    it("the status and the deletes land together, and a result sent again after a failed write is taken", async () => {
+      const { db, failing, connect, say, left, transitions } =
+        await sendPurge();
+      const ws = connect("n1");
+      const result = { type: "result", id: "a1", ok: true, message: "Deleted" };
+      failing.batch = true;
+      await expect(say(ws, result)).rejects.toThrow("D1 is away");
+      expect(
+        await db.prepare("SELECT status FROM actions WHERE id = 'a1'").first(),
+      ).toEqual({ status: "sent" });
+      expect(await left()).toHaveLength(8);
+      expect(ws.replies()).toEqual([]);
+      failing.batch = false;
+      await say(ws, result);
+      expect(
+        await db.prepare("SELECT status FROM actions WHERE id = 'a1'").first(),
+      ).toEqual({ status: "done" });
+      expect(await left()).toHaveLength(4);
+      expect(await transitions()).toBe(4);
+      expect(ws.replies().filter((one) => one.type === "ack")).toHaveLength(1);
+    });
+
+    it("a done remove takes no checks", async () => {
+      const { db, connect, say, left } = await sendPurge();
+      await db
+        .prepare("UPDATE actions SET action = 'remove' WHERE id = 'a1'")
+        .run();
+      await say(connect("n1"), {
+        type: "result",
+        id: "a1",
+        ok: true,
+        message: "Removed",
+      });
+      expect(await left()).toHaveLength(8);
+    });
   });
 
-  it("refuses a malformed message without closing, and closes for a disabled server", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.hub.webSocketMessage(ws as unknown as WebSocket, "not json");
-    await t.hub.webSocketMessage(
-      ws as unknown as WebSocket,
-      JSON.stringify({
-        type: "heartbeat",
-        heartbeat: { nodeId: "someone-else" },
-      }),
-    );
+  it("another node cannot finish an action", async () => {
+    const { db, connect, say } = await setup();
+    await say(connect("n2"), {
+      type: "result",
+      id: "a1",
+      ok: true,
+      message: "Done",
+    });
+    expect(
+      await db.prepare("SELECT status FROM actions WHERE id = 'a1'").first(),
+    ).toEqual({ status: "sent" });
+  });
+
+  it("progress reaches dashboards only and is not stored", async () => {
+    const { writes, connect, watch, say } = await setup();
+    const ws = connect("n1");
+    const other = connect("n2");
+    const dashboard = watch();
+    await say(ws, { type: "progress", id: "a1", line: "Pulling image" });
+    expect(dashboard.replies()).toEqual([
+      { type: "progress", id: "a1", line: "Pulling image" },
+    ]);
+    expect(ws.sent).toEqual([]);
+    expect(other.sent).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
+  it("an invalid message is answered and the socket kept", async () => {
+    const { writes, connect, say } = await setup();
+    const ws = connect("n1");
+    await say(ws, "{not json");
+    await say(ws, { type: "result", id: "a1" });
     expect(ws.replies()).toEqual([
       { type: "error", code: "INVALID_MESSAGE" },
       { type: "error", code: "INVALID_MESSAGE" },
     ]);
     expect(ws.closed).toBeNull();
-    t.sqlite
-      .prepare("UPDATE nodes SET disabled_at = '2026-10-01 00:00:00'")
-      .run();
-    await t.send(ws, BASE + 5_000, heartbeat(10));
-    expect(ws.closed).toEqual({
-      code: 4401,
-      reason: "Unknown or disabled server",
-    });
+    expect(writes).toEqual([]);
   });
 
-  it("delivers queued actions and opens incidents like the HTTP route", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10, [result("DOWN")]));
-    await t.send(ws, BASE + 65_000, heartbeat(10, [result("DOWN")]));
-    expect(t.sqlite.prepare("SELECT status FROM incidents").all()).toEqual([
-      { status: "OPEN" },
+  it("closing writes last_seen_at and tells dashboards", async () => {
+    const { db, connect, watch, hub } = await setup();
+    const ws = connect("n1");
+    const dashboard = watch();
+    await hub.webSocketClose(ws as unknown as WebSocket);
+    expect(
+      await db
+        .prepare(
+          "SELECT last_seen_at IS NOT NULL AS seen FROM nodes WHERE id = 'n1'",
+        )
+        .first(),
+    ).toEqual({ seen: 1 });
+    expect(dashboard.replies()).toEqual([
+      { type: "changed", topics: ["fleet"] },
     ]);
   });
 
-  it("mails a confirmed failure at once and never its recovery", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10, [result("DOWN")]));
-    expect(t.mail).toEqual([]);
-    await t.send(ws, BASE + 65_000, heartbeat(10, [result("DOWN")]));
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: 1 check down — ${CHECK}`,
+  it("announces topics to dashboards", async () => {
+    const { connect, watch, hub } = await setup();
+    const ws = connect("n1");
+    const dashboard = watch();
+    await hub.fetch(post("/announce", { topics: ["fleet", 3] }));
+    expect(dashboard.replies()).toEqual([
+      { type: "changed", topics: ["fleet"] },
     ]);
-    await t.send(ws, BASE + 125_000, heartbeat(10, [result("UP")]));
-    await t.send(ws, BASE + 185_000, heartbeat(10, [result("DOWN")]));
-    await t.send(ws, BASE + 245_000, heartbeat(10, [result("DOWN")]));
-    vi.setSystemTime(BASE + 300_000);
-    await t.hub.alarm();
-    expect(t.mail).toHaveLength(1);
+    expect(ws.sent).toEqual([]);
   });
 
-  it("says in the failure mail when Krynodes restarts the unit by itself", async () => {
-    const t = setup();
-    t.sqlite
-      .prepare(
-        "UPDATE checks SET kind = 'SERVICE', target = 'nginx', name = 'nginx', auto_restart = 1 WHERE id = ?",
-      )
-      .run(CHECK);
-    const ws = await t.connect();
-    const newer = (beat: AgentHeartbeat) => ({
-      ...beat,
-      agentVersion: "0.7.20",
-    });
-    await t.send(ws, BASE + 5_000, newer(heartbeat(10, [result("DOWN")])));
-    await t.send(ws, BASE + 65_000, newer(heartbeat(10, [result("DOWN")])));
-    expect(t.mail).toHaveLength(1);
-    expect(t.mail[0]!.text).toContain("restarting it automatically");
-  });
-
-  it("does not claim a restart when auto-restart is off", async () => {
-    const t = setup();
-    t.sqlite
-      .prepare(
-        "UPDATE checks SET kind = 'SERVICE', target = 'nginx', name = 'nginx' WHERE id = ?",
-      )
-      .run(CHECK);
-    const ws = await t.connect();
-    const newer = (beat: AgentHeartbeat) => ({
-      ...beat,
-      agentVersion: "0.7.20",
-    });
-    await t.send(ws, BASE + 5_000, newer(heartbeat(10, [result("DOWN")])));
-    await t.send(ws, BASE + 65_000, newer(heartbeat(10, [result("DOWN")])));
-    expect(t.mail).toHaveLength(1);
-    expect(t.mail[0]!.text).not.toContain("automatically");
-  });
-
-  it("mails at once when a server stops reporting, once an hour, and never that it is back", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10));
-    expect(t.storage.alarm).toBe(BASE + 185_000);
-
-    vi.setSystemTime(BASE + 120_000);
-    await t.hub.alarm();
-    expect(t.mail).toEqual([]);
-
-    vi.setSystemTime(BASE + 186_000);
-    await t.hub.alarm();
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: offline`,
-    ]);
-
-    await t.send(ws, BASE + 300_000, heartbeat(10));
-    vi.setSystemTime(BASE + 600_000);
-    await t.hub.alarm();
-    expect(t.mail).toHaveLength(1);
-
-    ws.close(1006, "gone");
-    await t.hub.webSocketClose(ws as unknown as WebSocket);
-    const again = await t.connect();
-    await t.send(again, BASE + 3_700_000, heartbeat(10));
-    vi.setSystemTime(BASE + 3_900_000);
-    await t.hub.alarm();
-    expect(t.mail.map((message) => message.subject).at(-1)).toBe(
-      `[Krynodes] ${NODE}: offline`,
-    );
-    expect(t.mail).toHaveLength(2);
-  });
-
-  it("mails a full disk once the database takes the report again", async () => {
-    const t = setup();
-    const disk = (used: number): AgentHeartbeat => ({
-      ...heartbeat(10),
-      metrics: {
-        ...heartbeat(10).metrics,
-        diskUsedBytes: used,
-        diskTotalBytes: 100,
-      },
-    });
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, disk(80));
-    await t.hub.fetch(
-      new Request("https://fleet/poke", {
-        method: "POST",
-        body: JSON.stringify({ nodeIds: [NODE] }),
-      }),
-    );
-    const prepare = t.db.prepare.bind(t.db);
-    let broken = true;
-    t.db.prepare = ((sql: string) => {
-      if (
-        broken &&
-        sql.includes("FROM checks WHERE node_id = ? AND enabled = 1")
-      ) {
-        broken = false;
-        throw new Error("D1 is unavailable");
-      }
-      return prepare(sql);
-    }) as typeof t.db.prepare;
-    await t.send(ws, BASE + 65_000, disk(97));
-    expect(broken).toBe(false);
-    expect(t.mail).toEqual([]);
-    await t.send(ws, BASE + 125_000, disk(97));
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: disk 97% full`,
-    ]);
-  });
-
-  it("mails once when the disk reaches 95%, and again only after it went below 90%", async () => {
-    const t = setup();
-    const disk = (used: number): AgentHeartbeat => ({
-      ...heartbeat(10),
-      metrics: {
-        ...heartbeat(10).metrics,
-        diskUsedBytes: used,
-        diskTotalBytes: 100,
-      },
-    });
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, disk(80));
-    await t.send(ws, BASE + 65_000, disk(96));
-    await t.send(ws, BASE + 125_000, disk(97));
-    const again = await t.connect();
-    await t.send(again, BASE + 185_000, disk(97));
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: disk 96% full`,
-    ]);
-    expect(t.mail[0]!.text).toContain("almost full");
-
-    const third = await t.connect();
-    await t.send(third, BASE + 245_000, disk(85));
-    await t.send(third, BASE + 4_000_000, disk(95));
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: disk 96% full`,
-      `[Krynodes] ${NODE}: disk 95% full`,
-    ]);
-  });
-
-  it("accepts a new connection even when closing a lingering one throws", async () => {
-    const t = setup();
-    const old = await t.connect();
-    old.lingers = true;
-    old.close(1006, "gone");
-    old.close = () => {
-      throw new TypeError("Can't call WebSocket close() after close().");
-    };
-    const fresh = await t.connect();
-    await t.send(fresh, BASE + 5_000, heartbeat(10));
-    expect(fresh.replies().at(-1)).toMatchObject({ type: "heartbeat" });
-  });
-
-  it("follows the newest connection when a replaced one lingers while closing", async () => {
-    const t = setup();
-    const old = await t.connect();
-    old.lingers = true;
-    await t.send(old, BASE + 5_000, heartbeat(10));
-    const fresh = await t.connect();
-    await t.send(fresh, BASE + 120_000, heartbeat(10));
-    vi.setSystemTime(BASE + 200_000);
-    await t.hub.alarm();
-    expect(t.mail).toEqual([]);
-  });
-
-  it("counts the agent's keepalive pings, so a report that fails to store is no outage", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10));
-    ws.pinged = BASE + 170_000;
-    vi.setSystemTime(BASE + 200_000);
-    await t.hub.alarm();
-    expect(t.mail).toEqual([]);
-    expect(t.storage.alarm).toBe(BASE + 350_000);
-
-    vi.setSystemTime(BASE + 360_000);
-    await t.hub.alarm();
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: offline`,
-    ]);
-  });
-
-  it("keeps the newer report when a replaced connection finally closes", async () => {
-    const t = setup();
-    const old = await t.connect();
-    old.lingers = true;
-    await t.send(old, BASE + 5_000, heartbeat(10));
-    const fresh = await t.connect();
-    await t.send(fresh, BASE + 30_000, heartbeat(20));
-    vi.setSystemTime(BASE + 60_000);
-    await t.hub.webSocketClose(old as unknown as WebSocket);
-    expect(t.node().cpu_percent).toBe(20);
-  });
-
-  it("pokes the newest connection past one that is still closing", async () => {
-    const t = setup();
-    const old = await t.connect();
-    old.lingers = true;
-    const fresh = await t.connect();
-    const poke = await t.hub.fetch(
-      new Request("https://fleet/poke", {
-        method: "POST",
-        body: JSON.stringify({ nodeIds: [NODE] }),
-      }),
-    );
-    expect(await poke.json()).toEqual({ poked: 1 });
-    expect(fresh.replies()).toEqual([{ type: "poke" }]);
-  });
-
-  it("waits while the server restarts in its reboot window, then mails if it stays away", async () => {
-    const t = setup();
-    t.sqlite.prepare("UPDATE nodes SET security = ? WHERE id = ?").run(
-      JSON.stringify({
-        checkedAt: new Date(BASE).toISOString(),
-        findings: [
-          {
-            id: "reboot-pending",
-            severity: "note",
-            detail: "A restart is waiting",
-          },
-        ],
-        recipes: [],
-        lockdown: false,
-        rebootHour: new Date(BASE).getUTCHours(),
-      }),
-      NODE,
-    );
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10));
-    ws.close(1006, "rebooting");
-    await t.hub.webSocketClose(ws as unknown as WebSocket);
-
-    vi.setSystemTime(BASE + 200_000);
-    await t.hub.alarm();
-    expect(t.mail).toEqual([]);
-
-    vi.setSystemTime(BASE + 660_000);
-    await t.hub.alarm();
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: offline`,
-    ]);
-  });
-
-  it("waits while a server set up by hand restarts at the end, then mails if it stays away", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, {
-      ...heartbeat(10),
-      setup: { phase: "restart", step: 6, of: 6 },
-    });
-    ws.close(1006, "restarting");
-    await t.hub.webSocketClose(ws as unknown as WebSocket);
-
-    vi.setSystemTime(BASE + 200_000);
-    await t.hub.alarm();
-    expect(t.mail).toEqual([]);
-
-    vi.setSystemTime(BASE + 660_000);
-    await t.hub.alarm();
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: offline`,
-    ]);
-  });
-
-  it("never mails about a server that has not reported yet, and watches it from its first report", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    ws.close(1006, "restarting");
-    await t.hub.webSocketClose(ws as unknown as WebSocket);
-
-    for (const at of [BASE + 200_000, BASE + 3_700_000]) {
-      vi.setSystemTime(at);
-      await t.hub.alarm();
+  it("an agent below MIN_AGENT is closed with 4426", async () => {
+    const { connect, hub } = await setup();
+    for (const version of ["0.7.25", null]) {
+      const ws = connect("n1", version);
+      expect(ws.closed?.code).toBe(4426);
     }
-    expect(t.mail).toEqual([]);
-
-    const back = await t.connect();
-    await t.send(back, BASE + 3_705_000, heartbeat(10));
-    back.close(1006, "gone");
-    await t.hub.webSocketClose(back as unknown as WebSocket);
-    vi.setSystemTime(BASE + 3_900_000);
-    await t.hub.alarm();
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: offline`,
-    ]);
+    const response = await hub.fetch(new Request("https://fleet/online"));
+    expect(await response.json()).toEqual([]);
   });
 
-  describe("a quiet setup", () => {
-    const stored = (t: ReturnType<typeof setup>) =>
-      t.sqlite
-        .prepare("SELECT setup, last_seen_at FROM nodes WHERE id = ?")
-        .get(NODE) as { setup: string | null; last_seen_at: string | null };
-    let message = 100;
-    const step = (
-      t: ReturnType<typeof setup>,
-      ws: FakeSocket,
-      at: number,
-      body: unknown,
-    ) => {
-      vi.setSystemTime(at);
-      message += 1;
-      return t.hub.webSocketMessage(
-        ws as unknown as WebSocket,
-        JSON.stringify({ id: message, type: "setup", setup: body }),
-      );
-    };
-    const leaves = async (t: ReturnType<typeof setup>, ws: FakeSocket) => {
-      ws.close(1006, "gone");
-      await t.hub.webSocketClose(ws as unknown as WebSocket);
-    };
+  describe("silent sockets", () => {
+    const START = Date.parse("2026-11-22T08:00:00.000Z");
+    const at = (seconds: number) => vi.setSystemTime(START + seconds * 1000);
 
-    it("takes its step over the stream without counting it as a report", async () => {
-      const t = setup();
-      const viewer = new FakeSocket();
-      await t.hub.watch(viewer as unknown as WebSocket);
-      const ws = await t.connect();
-      const docker = { phase: "docker", step: 4, of: 6 };
-      await step(t, ws, BASE + 5_000, docker);
-      expect(ws.replies().at(-1)).toEqual({ id: message, type: "setup" });
-      expect(JSON.parse(stored(t).setup ?? "null")).toEqual(docker);
-      expect(stored(t).last_seen_at).toBeNull();
+    it("closes a socket silent for more than 75 seconds and the node reads offline", async () => {
+      vi.useFakeTimers({ now: START });
+      const { db, connect, watch, hub, settled, fire } = await setup();
+      const ws = connect("n1");
+      await settled();
+      const dashboard = watch();
+      at(75);
+      await fire();
+      expect(ws.closed).toBeNull();
+      expect(dashboard.replies()).toEqual([]);
+      at(76);
+      await fire();
+      expect(ws.closed).toEqual({ code: 4408, reason: "silent" });
+      const online = await hub.fetch(new Request("https://fleet/online"));
+      expect(await online.json()).toEqual([]);
       expect(
-        viewer.replies().filter((reply) => reply.type === "changed"),
-      ).toHaveLength(1);
-      const before = t.changes();
-      await step(t, ws, BASE + 35_000, docker);
-      expect(t.changes() - before).toBe(0);
-      await step(t, ws, BASE + 40_000, { phase: "docker", step: 7, of: 6 });
-      expect(ws.replies().at(-1)).toMatchObject({ code: "INVALID_MESSAGE" });
-    });
-
-    it("is failed once its server stays silent five minutes in a step, and nobody is mailed", async () => {
-      const t = setup();
-      const ws = await t.connect();
-      await step(t, ws, BASE + 5_000, { phase: "docker", step: 4, of: 6 });
-      await leaves(t, ws);
-
-      vi.setSystemTime(BASE + 240_000);
-      await t.hub.alarm();
-      expect(JSON.parse(stored(t).setup ?? "null")).not.toHaveProperty(
-        "failed",
-      );
-
-      vi.setSystemTime(BASE + 310_000);
-      await t.hub.alarm();
-      expect(JSON.parse(stored(t).setup ?? "null")).toEqual({
-        phase: "docker",
-        step: 4,
-        of: 6,
-        failed: true,
-      });
-      const before = t.changes();
-      vi.setSystemTime(BASE + 400_000);
-      await t.hub.alarm();
-      expect(t.changes() - before).toBe(0);
-      expect(t.mail).toEqual([]);
-    });
-
-    it("waits twenty minutes for a server that restarts at the end before calling it failed", async () => {
-      const t = setup();
-      const ws = await t.connect();
-      await step(t, ws, BASE + 5_000, { phase: "restart", step: 6, of: 6 });
-      await leaves(t, ws);
-
-      vi.setSystemTime(BASE + 1_150_000);
-      await t.hub.alarm();
-      expect(JSON.parse(stored(t).setup ?? "null")).not.toHaveProperty(
-        "failed",
-      );
-
-      vi.setSystemTime(BASE + 1_210_000);
-      await t.hub.alarm();
-      expect(JSON.parse(stored(t).setup ?? "null")).toMatchObject({
-        phase: "restart",
-        failed: true,
-      });
-      expect(t.mail).toEqual([]);
-    });
-
-    it("is no longer failed when its server is heard again, and is watched from its first report", async () => {
-      const t = setup();
-      const ws = await t.connect();
-      await step(t, ws, BASE + 5_000, { phase: "upgrade", step: 2, of: 6 });
-      await leaves(t, ws);
-      vi.setSystemTime(BASE + 310_000);
-      await t.hub.alarm();
-      expect(JSON.parse(stored(t).setup ?? "null")).toHaveProperty(
-        "failed",
-        true,
-      );
-
-      const again = await t.connect();
-      await step(t, again, BASE + 320_000, {
-        phase: "upgrade",
-        step: 2,
-        of: 6,
-      });
-      expect(JSON.parse(stored(t).setup ?? "null")).toEqual({
-        phase: "upgrade",
-        step: 2,
-        of: 6,
-      });
-      await t.send(again, BASE + 900_000, heartbeat(10));
-      expect(stored(t).setup).toBeNull();
-      await leaves(t, again);
-      vi.setSystemTime(BASE + 1_100_000);
-      await t.hub.alarm();
-      expect(t.mail.map((mail) => mail.subject)).toEqual([
-        `[Krynodes] ${NODE}: offline`,
+        await db
+          .prepare(
+            "SELECT last_seen_at IS NOT NULL AS seen FROM nodes WHERE id = 'n1'",
+          )
+          .first(),
+      ).toEqual({ seen: 1 });
+      expect(dashboard.replies()).toEqual([
+        { type: "changed", topics: ["fleet"] },
       ]);
-    });
-
-    it("is failed again when its server is heard and then goes silent again", async () => {
-      const t = setup();
-      const ws = await t.connect();
-      await step(t, ws, BASE + 5_000, { phase: "upgrade", step: 2, of: 6 });
-      await leaves(t, ws);
-      vi.setSystemTime(BASE + 310_000);
-      await t.hub.alarm();
-
-      const again = await t.connect();
-      await step(t, again, BASE + 320_000, {
-        phase: "docker",
-        step: 4,
-        of: 6,
-      });
-      await leaves(t, again);
-      vi.setSystemTime(BASE + 640_000);
-      await t.hub.alarm();
-      expect(JSON.parse(stored(t).setup ?? "null")).toEqual({
-        phase: "docker",
-        step: 4,
-        of: 6,
-        failed: true,
-      });
-    });
-
-    it("is never failed once the server has reported", async () => {
-      const t = setup();
-      const ws = await t.connect();
-      await t.send(ws, BASE + 5_000, heartbeat(10));
-      await step(t, ws, BASE + 6_000, { phase: "docker", step: 4, of: 6 });
-      expect(stored(t).setup).toBeNull();
-    });
-  });
-
-  it("mails as usual when a setup stopped before its restart", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, {
-      ...heartbeat(10),
-      setup: { phase: "restart", step: 6, of: 6, stopped: true },
-    });
-    ws.close(1006, "gone");
-    await t.hub.webSocketClose(ws as unknown as WebSocket);
-
-    vi.setSystemTime(BASE + 200_000);
-    await t.hub.alarm();
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: offline`,
-    ]);
-  });
-
-  it("mails one list when more than five servers go offline at once", async () => {
-    const t = setup();
-    const ids = Array.from(
-      { length: 7 },
-      (_, index) => `00000000-0000-4000-8000-00000000000${index}`,
-    );
-    for (const id of ids) {
-      seedNode(t.sqlite, { id });
-      const ws = new FakeSocket();
-      await t.hub.accept(ws as unknown as WebSocket, id, "standalone", 60);
-      await t.send(ws, BASE + 5_000, { ...heartbeat(10), nodeId: id });
-      ws.close(1006, "gone");
-      await t.hub.webSocketClose(ws as unknown as WebSocket);
-    }
-    vi.setSystemTime(BASE + 200_000);
-    await t.hub.alarm();
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      "[Krynodes] 7 servers offline",
-    ]);
-    for (const id of ids) expect(t.mail[0]!.text).toContain(id);
-  });
-
-  it("checks 40 silent servers with a few statements and calls them all offline", async () => {
-    const t = setup();
-    const ids = Array.from(
-      { length: 40 },
-      (_, index) =>
-        `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
-    );
-    for (const id of ids) {
-      seedNode(t.sqlite, { id });
-      const ws = new FakeSocket();
-      await t.hub.accept(ws as unknown as WebSocket, id, "standalone", 60);
-      await t.send(ws, BASE + 5_000, { ...heartbeat(10), nodeId: id });
-      ws.close(1006, "gone");
-      await t.hub.webSocketClose(ws as unknown as WebSocket);
-    }
-    let statements = 0;
-    const prepare = t.db.prepare.bind(t.db);
-    t.db.prepare = ((sql: string) => {
-      statements += 1;
-      return prepare(sql);
-    }) as typeof t.db.prepare;
-    vi.setSystemTime(BASE + 200_000);
-    await t.hub.alarm();
-    expect(statements).toBeLessThanOrEqual(10);
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      "[Krynodes] 40 servers offline",
-    ]);
-  });
-
-  it("keeps watching when the database fails during a check, and mails once it is back", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10));
-    ws.close(1006, "gone");
-    await t.hub.webSocketClose(ws as unknown as WebSocket);
-    const prepare = t.db.prepare.bind(t.db);
-    t.db.prepare = (() => {
-      throw new Error("D1 is unavailable");
-    }) as typeof t.db.prepare;
-    vi.setSystemTime(BASE + 200_000);
-    await t.hub.alarm();
-    expect(t.storage.alarm).toBe(BASE + 260_000);
-    t.db.prepare = prepare;
-    vi.setSystemTime(BASE + 260_000);
-    await t.hub.alarm();
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: offline`,
-    ]);
-  });
-
-  it("mails a server it found offline even when the next alarm cannot be set", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10));
-    ws.close(1006, "gone");
-    await t.hub.webSocketClose(ws as unknown as WebSocket);
-    const other = "00000000-0000-4000-8000-000000000099";
-    seedNode(t.sqlite, { id: other });
-    const live = new FakeSocket();
-    await t.hub.accept(live as unknown as WebSocket, other, "standalone", 60);
-    await t.send(live, BASE + 190_000, { ...heartbeat(10), nodeId: other });
-    const setAlarm = t.storage.setAlarm.bind(t.storage);
-    let failed = false;
-    t.storage.setAlarm = async (at: number) => {
-      if (!failed) {
-        failed = true;
-        throw new Error("storage is unavailable");
-      }
-      return setAlarm(at);
-    };
-    vi.setSystemTime(BASE + 200_000);
-    await t.hub.alarm();
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: offline`,
-    ]);
-    expect(t.storage.alarm).toBe(BASE + 260_000);
-  });
-
-  it("mails about the next outage within the hour when the first mail failed", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10));
-    ws.close(1006, "gone");
-    await t.hub.webSocketClose(ws as unknown as WebSocket);
-    t.failMail(true);
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.setSystemTime(BASE + 200_000);
-    await t.hub.alarm();
-    logged.mockRestore();
-    t.failMail(false);
-    const back = await t.connect();
-    await t.send(back, BASE + 300_000, heartbeat(10));
-    back.close(1006, "gone");
-    await t.hub.webSocketClose(back as unknown as WebSocket);
-    vi.setSystemTime(BASE + 500_000);
-    await t.hub.alarm();
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: offline`,
-    ]);
-  });
-
-  it("watches a server again when it returns on the connection it went silent on", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10));
-    vi.setSystemTime(BASE + 200_000);
-    await t.hub.alarm();
-    expect(t.mail).toHaveLength(1);
-    expect(t.storage.alarm).toBeNull();
-    await t.send(ws, BASE + 300_000, heartbeat(10));
-    expect(t.storage.alarm).toBe(BASE + 480_000);
-  });
-
-  it("answers a quiet warning when the server reports again", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10));
-    vi.setSystemTime(BASE + 200_000);
-    await t.hub.alarm();
-    t.sqlite
-      .prepare(
-        "INSERT INTO warnings (node_id, id, kind, detail, at, cut_at) VALUES (?, 'quiet:1', 'quiet', '{}', 'now', 'later')",
-      )
-      .run(NODE);
-    await t.send(ws, BASE + 300_000, heartbeat(10));
-    expect(
-      t.sqlite
-        .prepare("SELECT answer FROM warnings WHERE node_id = ?")
-        .get(NODE),
-    ).toEqual({ answer: "back" });
-  });
-
-  it("still calls a silent server offline when its stored security report is unreadable", async () => {
-    const t = setup();
-    t.sqlite
-      .prepare("UPDATE nodes SET security = ? WHERE id = ?")
-      .run("{not json", NODE);
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10));
-    ws.close(1006, "gone");
-    await t.hub.webSocketClose(ws as unknown as WebSocket);
-    vi.setSystemTime(BASE + 200_000);
-    await t.hub.alarm();
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: offline`,
-    ]);
-  });
-
-  it("waits while a restart from the dashboard runs, then mails if the server stays away", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10));
-    t.sqlite
-      .prepare(
-        `INSERT INTO actions (id, batch_id, position, mode, node_id, kind, name, action,
-           status, requested_by, requested_at, deliverable_at, sent_at, finished_at)
-         VALUES ('r1', 'b1', 0, 'rolling', ?, 'host', 'server', 'reboot', 'done', 'owner@example.test', ?, ?, ?, ?)`,
-      )
-      .run(
-        NODE,
-        new Date(BASE + 10_000).toISOString(),
-        new Date(BASE + 10_000).toISOString(),
-        new Date(BASE + 20_000).toISOString(),
-        new Date(BASE + 30_000).toISOString(),
+      const refused = await hub.fetch(
+        post("/command", { nodeId: "n1", command }),
       );
-    ws.close(1006, "rebooting");
-    await t.hub.webSocketClose(ws as unknown as WebSocket);
+      expect(refused.status).toBe(409);
+    });
 
-    vi.setSystemTime(BASE + 200_000);
-    await t.hub.alarm();
-    expect(t.mail).toEqual([]);
-    expect(t.storage.alarm).toBe(BASE + 260_000);
+    it("keeps a socket that pinged or spoke recently and closes only the silent one", async () => {
+      vi.useFakeTimers({ now: START });
+      const { connect, hub, settled, ping, say, fire } = await setup();
+      const pinged = connect("n1");
+      const spoke = connect("n2");
+      const silent = connect("n3");
+      await settled();
+      at(90);
+      ping(pinged);
+      await say(spoke, { type: "progress", id: "a1", line: "Pulling" });
+      at(120);
+      await fire();
+      expect(pinged.closed).toBeNull();
+      expect(spoke.closed).toBeNull();
+      expect(silent.closed).toEqual({ code: 4408, reason: "silent" });
+      const online = await hub.fetch(new Request("https://fleet/online"));
+      expect(await online.json()).toEqual(["n1", "n2"]);
+    });
 
-    vi.setSystemTime(BASE + 660_000);
-    await t.hub.alarm();
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: offline`,
-    ]);
-  });
+    it("counts a silence from the last ping when it is newer than the last message", async () => {
+      vi.useFakeTimers({ now: START });
+      const { connect, settled, ping, fire } = await setup();
+      const ws = connect("n1");
+      await settled();
+      at(100);
+      ping(ws);
+      at(170);
+      await fire();
+      expect(ws.closed).toBeNull();
+      at(176);
+      await fire();
+      expect(ws.closed?.code).toBe(4408);
+    });
 
-  it("mails about a silent server though an action queued for it was never swept", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10));
-    t.sqlite
-      .prepare(
-        `INSERT INTO actions (id, batch_id, position, mode, node_id, kind, name, action,
-           status, requested_by, requested_at, deliverable_at)
-         VALUES ('q1', 'b1', 0, 'rolling', ?, 'docker', 'resolver', 'restart', 'queued', 'owner@example.test', ?, ?)`,
-      )
-      .run(
-        NODE,
-        new Date(BASE + 10_000).toISOString(),
-        new Date(BASE + 10_000).toISOString(),
+    it("reads a silent socket as offline and refuses a command before the alarm comes", async () => {
+      vi.useFakeTimers({ now: START });
+      const { connect, hub, settled, ping } = await setup();
+      const silent = connect("n1");
+      const pinged = connect("n2");
+      await settled();
+      const online = async () =>
+        (await hub.fetch(new Request("https://fleet/online"))).json();
+      at(75);
+      expect(await online()).toEqual(["n1", "n2"]);
+      at(100);
+      ping(pinged);
+      at(150);
+      expect(await online()).toEqual(["n2"]);
+      const refused = await hub.fetch(
+        post("/command", { nodeId: "n1", command }),
       );
-    ws.close(1006, "gone");
-    await t.hub.webSocketClose(ws as unknown as WebSocket);
-
-    vi.setSystemTime(BASE + 200_000);
-    await t.hub.alarm();
-    expect(t.mail).toEqual([]);
-
-    vi.setSystemTime(BASE + 700_000);
-    await t.hub.alarm();
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: offline`,
-    ]);
-  });
-
-  it("follows a changed report interval before calling a server offline", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    t.sqlite
-      .prepare("UPDATE nodes SET interval_seconds = 300 WHERE id = ?")
-      .run(NODE);
-    await t.send(ws, BASE + 5_000, heartbeat(10));
-    expect(t.storage.alarm).toBe(BASE + 905_000);
-    vi.setSystemTime(BASE + 400_000);
-    await t.hub.alarm();
-    expect(t.mail).toEqual([]);
-  });
-
-  it("never mails about a server that was deleted", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10));
-    t.sqlite.prepare("DELETE FROM nodes WHERE id = ?").run(NODE);
-    vi.setSystemTime(BASE + 300_000);
-    await t.hub.alarm();
-    expect(t.mail).toEqual([]);
-    expect(t.storage.alarm).toBeNull();
-  });
-
-  const restartNginx = (t: ReturnType<typeof setup>) =>
-    t.sqlite
-      .prepare(
-        `INSERT INTO actions (id, batch_id, position, mode, node_id, kind, name, action,
-           status, requested_by, requested_at, deliverable_at, sent_at, finished_at)
-         VALUES ('m1', 'b1', 0, 'rolling', ?, 'docker', 'nginx', 'restart', 'sent', 'budi@example.test', ?, ?, ?, NULL)`,
-      )
-      .run(
-        NODE,
-        new Date(BASE).toISOString(),
-        new Date(BASE).toISOString(),
-        new Date(BASE).toISOString(),
-      );
-
-  it("opens the incident of a check the work on its server does not touch", async () => {
-    const t = setup();
-    restartNginx(t);
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10, [result("DOWN")]));
-    await t.send(ws, BASE + 65_000, heartbeat(10, [result("DOWN")]));
-    expect(
-      t.sqlite.prepare("SELECT COUNT(*) AS n FROM incidents").get(),
-    ).toEqual({ n: 1 });
-  });
-
-  it("opens no incident on what the owner stopped, until it is started again", async () => {
-    const t = setup();
-    t.sqlite
-      .prepare(
-        "UPDATE checks SET kind = 'CONTAINER', target = 'nginx' WHERE id = ?",
-      )
-      .run(CHECK);
-    t.sqlite
-      .prepare(
-        "INSERT INTO services (node_id, kind, name, state) VALUES (?, 'docker', 'nginx', 'stopped')",
-      )
-      .run(NODE);
-    const done = (id: string, action: string, at: number) =>
-      t.sqlite
-        .prepare(
-          `INSERT INTO actions (id, batch_id, position, mode, node_id, kind, name, action,
-             status, requested_by, requested_at, deliverable_at, sent_at, finished_at)
-           VALUES (?, ?, 0, 'rolling', ?, 'docker', 'nginx', ?, 'done', 'budi@example.test', ?, ?, ?, ?)`,
-        )
-        .run(
-          id,
-          id,
-          NODE,
-          action,
-          ...Array(4).fill(new Date(at).toISOString()),
-        );
-    const incidents = () =>
-      (
-        t.sqlite.prepare("SELECT COUNT(*) AS n FROM incidents").get() as {
-          n: number;
-        }
-      ).n;
-    done("s1", "stop", BASE - 86_400_000);
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10, [result("DOWN")]));
-    await t.send(ws, BASE + 65_000, heartbeat(10, [result("DOWN")]));
-    await t.send(ws, BASE + 125_000, heartbeat(10, [result("DOWN")]));
-    expect(incidents()).toBe(0);
-    done("s2", "start", BASE + 150_000);
-    await t.hub.webSocketMessage(
-      ws as unknown as WebSocket,
-      JSON.stringify({
-        id: 9,
-        type: "actions",
-        report: { nodeId: NODE, results: [] },
-      }),
-    );
-    await t.send(ws, BASE + 185_000, heartbeat(10, [result("DOWN")]));
-    expect(incidents()).toBe(0);
-    await t.send(ws, BASE + 305_000, heartbeat(10, [result("DOWN")]));
-    expect(incidents()).toBe(1);
-  });
-
-  it("opens no incident during planned work on the server, then one at the next failure", async () => {
-    const t = setup();
-    t.sqlite
-      .prepare(
-        "UPDATE checks SET kind = 'CONTAINER', target = 'nginx' WHERE id = ?",
-      )
-      .run(CHECK);
-    t.sqlite
-      .prepare(
-        "INSERT INTO services (node_id, kind, name, state) VALUES (?, 'docker', 'nginx', 'running')",
-      )
-      .run(NODE);
-    const planned = (status: string, finishedAt: string | null) =>
-      t.sqlite
-        .prepare(
-          `INSERT OR REPLACE INTO actions (id, batch_id, position, mode, node_id, kind, name, action,
-             status, requested_by, requested_at, deliverable_at, sent_at, finished_at)
-           VALUES ('m1', 'b1', 0, 'rolling', ?, 'docker', 'nginx', 'restart', ?, 'budi@example.test', ?, ?, ?, ?)`,
-        )
-        .run(
-          NODE,
-          status,
-          new Date(BASE).toISOString(),
-          new Date(BASE).toISOString(),
-          new Date(BASE).toISOString(),
-          finishedAt,
-        );
-    const incidents = () =>
-      (
-        t.sqlite.prepare("SELECT COUNT(*) AS n FROM incidents").get() as {
-          n: number;
-        }
-      ).n;
-    planned("sent", null);
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10, [result("DOWN")]));
-    await t.send(ws, BASE + 65_000, heartbeat(10, [result("DOWN")]));
-    expect(incidents()).toBe(0);
-    planned("done", new Date(BASE + 70_000).toISOString());
-    await t.send(ws, BASE + 125_000, heartbeat(10, [result("DOWN")]));
-    expect(incidents()).toBe(0);
-    await t.send(ws, BASE + 245_000, heartbeat(10, [result("DOWN")]));
-    expect(incidents()).toBe(1);
-  });
-
-  it("answers at most 60 messages a minute from one server and drops the rest", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    for (let index = 0; index < 62; index++) {
-      await t.send(ws, BASE + 5_000 + index * 100, heartbeat(10));
-    }
-    const answered = () =>
-      ws.replies().filter((reply) => reply.type === "heartbeat").length;
-    expect(answered()).toBe(60);
-    expect(
-      ws.replies().filter((reply) => reply.code === "TOO_MANY_MESSAGES"),
-    ).toHaveLength(1);
-    await t.send(ws, BASE + 66_000, heartbeat(10));
-    expect(answered()).toBe(61);
-  });
-
-  it("keeps the same 60 messages a minute when the server connects again", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    for (let index = 0; index < 60; index++) {
-      await t.send(ws, BASE + 5_000 + index * 100, heartbeat(10));
-    }
-    const again = await t.connect();
-    await t.send(again, BASE + 12_000, heartbeat(10));
-    expect(
-      again.replies().filter((reply) => reply.type === "heartbeat"),
-    ).toEqual([]);
-    await t.send(again, BASE + 66_000, heartbeat(10));
-    expect(
-      again.replies().filter((reply) => reply.type === "heartbeat"),
-    ).toHaveLength(1);
-  });
-
-  it("cuts off a second server's warning though one server left a long backlog", async () => {
-    const t = setup();
-    const other = "00000000-0000-4000-8000-000000000077";
-    seedNode(t.sqlite, { id: other });
-    const cutoffs: Record<string, number> = {};
-    const add = (node: string, id: string, at: number) => {
-      t.sqlite
-        .prepare(
-          "INSERT INTO warnings (node_id, id, kind, detail, at, cut_at) VALUES (?, ?, 'port', '{}', ?, ?)",
-        )
-        .run(node, id, new Date(at).toISOString(), new Date(at).toISOString());
-      cutoffs[`${node}|${id}`] = at;
-    };
-    for (let index = 0; index < 40; index++)
-      add(NODE, `w${index}`, BASE + index);
-    add(other, "late", BASE + 1_000);
-    await t.storage.put("cutoffs", cutoffs);
-    vi.setSystemTime(BASE + 60_000);
-    await t.hub.alarm();
-    expect(
-      t.sqlite
-        .prepare("SELECT node_id FROM quarantines ORDER BY node_id")
-        .all(),
-    ).toEqual(
-      [{ node_id: other }, { node_id: NODE }].sort((a, b) =>
-        a.node_id < b.node_id ? -1 : 1,
-      ),
-    );
-    expect(t.storage.alarm).toBe(BASE + 61_000);
-  });
-
-  it("still mails a confirmed failure when the server's socket closed before the answer", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10, [result("DOWN")]));
-    ws.close(1006, "gone");
-    await t.send(ws, BASE + 65_000, heartbeat(10, [result("DOWN")]));
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: 1 check down — ${CHECK}`,
-    ]);
-  });
-
-  it("still mails a confirmed failure when handing out actions fails", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10, [result("DOWN")]));
-    const prepare = t.db.prepare.bind(t.db);
-    t.db.prepare = ((sql: string) => {
-      if (sql.includes("SET status = 'expired'")) {
-        throw new Error("D1 is unavailable");
-      }
-      return prepare(sql);
-    }) as typeof t.db.prepare;
-    await t.send(ws, BASE + 65_000, heartbeat(10, [result("DOWN")]));
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: 1 check down — ${CHECK}`,
-    ]);
-  });
-
-  it("serves the live view and pokes connected servers", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10));
-    const live = (await (
-      await t.hub.fetch(new Request("https://fleet/live"))
-    ).json()) as { nodes: Record<string, { lastSeen: number }> };
-    expect(live.nodes[NODE]?.lastSeen).toBe(BASE + 5_000);
-    const poke = await t.hub.fetch(
-      new Request("https://fleet/poke", {
-        method: "POST",
-        body: JSON.stringify({ nodeIds: [NODE, "absent"] }),
-      }),
-    );
-    expect(await poke.json()).toEqual({ poked: 1 });
-    expect(ws.replies().at(-1)).toEqual({ type: "poke" });
-  });
-
-  it("answers every request by its id and refuses one without", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.hub.webSocketMessage(
-      ws as unknown as WebSocket,
-      JSON.stringify({ id: 1, type: "config" }),
-    );
-    expect(ws.replies()[0]).toMatchObject({
-      id: 1,
-      type: "config",
-      config: {
-        nodeId: NODE,
-        intervalSeconds: 60,
-        checks: [{ id: CHECK }],
-      },
-    });
-    expect(
-      (ws.replies()[0] as { config: { configVersion: string } }).config
-        .configVersion,
-    ).toMatch(/^[0-9a-f]{16}$/u);
-    await t.hub.webSocketMessage(
-      ws as unknown as WebSocket,
-      JSON.stringify({
-        id: 2,
-        type: "actions",
-        report: {
-          nodeId: NODE,
-          inventory: {
-            hash: "a".repeat(64),
-            services: [
-              {
-                kind: "systemd",
-                name: "nginx.service",
-                state: "running",
-                since: null,
-                system: false,
-              },
-            ],
-          },
-        },
-      }),
-    );
-    expect(ws.replies()[1]).toEqual({
-      id: 2,
-      type: "actions",
-      response: { ok: true, inventoryHash: "a".repeat(64) },
-    });
-    expect(
-      t.sqlite.prepare("SELECT name FROM services WHERE node_id = ?").all(NODE),
-    ).toEqual([{ name: "nginx.service" }]);
-    vi.setSystemTime(BASE + 5_000);
-    await t.hub.webSocketMessage(
-      ws as unknown as WebSocket,
-      JSON.stringify({ type: "heartbeat", heartbeat: heartbeat(10) }),
-    );
-    expect(ws.replies()[2]).toEqual({ type: "error", code: "INVALID_MESSAGE" });
-    vi.setSystemTime(BASE + 6_000);
-    await t.hub.webSocketMessage(
-      ws as unknown as WebSocket,
-      JSON.stringify({ id: 3, type: "heartbeat", heartbeat: heartbeat(10) }),
-    );
-    expect(ws.replies()[3]).toMatchObject({ id: 3, type: "heartbeat" });
-    await t.hub.webSocketMessage(
-      ws as unknown as WebSocket,
-      JSON.stringify({ id: 4, type: "actions", report: { nodeId: "other" } }),
-    );
-    expect(ws.replies()[4]).toEqual({
-      id: 4,
-      type: "error",
-      code: "INVALID_MESSAGE",
-    });
-  });
-
-  it("records a result sent beside one the agent asked itself and one that is broken", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    const batch = createBatch(t.db, {
-      action: "test",
-      mode: "parallel",
-      targets: [{ nodeId: NODE, kind: "network" as const, name: "kry0" }],
-      requestedBy: "owner@example.test",
-      now: BASE,
-    });
-    await t.db.batch(batch.statements);
-    await deliverActions(t.db, NODE, BASE);
-    const result = (id: string) => ({
-      id,
-      ok: true,
-      exitCode: 0,
-      output: "{}",
-      finishedAt: new Date(BASE).toISOString(),
-    });
-    await t.hub.webSocketMessage(
-      ws as unknown as WebSocket,
-      JSON.stringify({
-        id: 1,
-        type: "actions",
-        report: {
-          nodeId: NODE,
-          results: [
-            result(batch.actions[0]!.id),
-            result("f63d813d-3f39-6f5d-4000-6f19ada72522"),
-            { ...result("2bba833b-e617-4faa-99b3-37758745a8ed"), ok: "yes" },
-          ],
-        },
-      }),
-    );
-    expect(ws.replies()[0]).toEqual({
-      id: 1,
-      type: "actions",
-      response: { ok: true, inventoryHash: null },
-    });
-    expect(
-      t.sqlite
-        .prepare("SELECT status FROM actions WHERE id = ?")
-        .get(batch.actions[0]!.id),
-    ).toEqual({ status: "done" });
-  });
-
-  it("pokes the server whose step comes next as soon as a result arrives", async () => {
-    const t = setup();
-    const OTHER = "33333333-3333-4333-8333-333333333333";
-    seedNode(t.sqlite, { id: OTHER });
-    const ws = await t.connect();
-    const next = new FakeSocket();
-    await t.hub.accept(next as unknown as WebSocket, OTHER, "standalone", 60);
-    const batch = createBatch(t.db, {
-      action: "restart",
-      mode: "rolling",
-      targets: [NODE, OTHER].map((nodeId) => ({
-        nodeId,
-        kind: "docker" as const,
-        name: "resolver",
-      })),
-      requestedBy: "owner@example.test",
-      now: BASE,
-    });
-    await t.db.batch(batch.statements);
-    await deliverActions(t.db, NODE, BASE);
-    await t.hub.webSocketMessage(
-      ws as unknown as WebSocket,
-      JSON.stringify({
-        id: 1,
-        type: "actions",
-        report: {
-          nodeId: NODE,
-          results: [
-            {
-              id: batch.actions[0]!.id,
-              ok: true,
-              exitCode: 0,
-              output: "",
-              finishedAt: new Date(BASE).toISOString(),
-            },
-          ],
-        },
-      }),
-    );
-    expect(ws.replies()[0]).toEqual({
-      id: 1,
-      type: "actions",
-      response: { ok: true, inventoryHash: null },
-    });
-    expect(next.replies()).toEqual([{ type: "poke" }]);
-    expect(ws.replies()).toHaveLength(1);
-  });
-
-  describe("actions inside the poke", () => {
-    const queue = async (t: ReturnType<typeof setup>) => {
-      const batch = createBatch(t.db, {
-        action: "restart",
-        mode: "parallel",
-        targets: [{ nodeId: NODE, kind: "docker" as const, name: "resolver" }],
-        requestedBy: "owner@example.test",
-        now: BASE,
-      });
-      await t.db.batch(batch.statements);
-      return batch.actions[0]!.id;
-    };
-    const poke = async (t: ReturnType<typeof setup>) =>
-      (await t.hub
-        .fetch(
-          new Request("https://fleet/poke", {
-            method: "POST",
-            body: JSON.stringify({ nodeIds: [NODE] }),
-          }),
-        )
-        .then((response) => response.json())) as unknown;
-    const status = (t: ReturnType<typeof setup>, id: string) =>
-      t.sqlite.prepare("SELECT status FROM actions WHERE id = ?").get(id);
-
-    it("reads the agent's version when its stream opens", async () => {
-      const t = setup();
-      const pair = [new FakeSocket(), new FakeSocket()];
-      vi.stubGlobal("WebSocketPair", function () {
-        return { 0: pair[0], 1: pair[1] };
-      });
-      vi.stubGlobal(
-        "Response",
-        class extends Response {
-          constructor(body?: BodyInit | null, init?: ResponseInit) {
-            super(body, init?.status === 101 ? { status: 200 } : init);
-          }
-        },
-      );
-      await t.hub.fetch(
-        new Request("https://fleet/connect", {
-          headers: {
-            "x-kry-node": NODE,
-            "x-kry-owner": "standalone",
-            "x-kry-interval": "60",
-            "x-kry-version": "0.7.26",
-          },
-        }),
-      );
-      expect(pair[1]!.deserializeAttachment()).toMatchObject({
-        nodeId: NODE,
-        push: true,
-      });
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toEqual({ code: "OFFLINE" });
+      expect(silent.sent).toEqual([]);
+      expect(silent.closed).toBeNull();
+      const sent = await hub.fetch(post("/command", { nodeId: "n2", command }));
+      expect(sent.status).toBe(200);
     });
 
-    it("pushes queued actions inside the poke to an agent that takes them", async () => {
-      const t = setup();
-      const ws = await t.connect("0.7.26");
-      const id = await queue(t);
-      vi.setSystemTime(BASE + 1_000);
-      expect(await poke(t)).toEqual({ poked: 1 });
-      expect(ws.replies()).toEqual([
-        {
-          type: "poke",
-          actions: [
-            {
-              id,
-              kind: "docker",
-              name: "resolver",
-              action: "restart",
-              expiresAt: expect.any(String),
-            },
-          ],
-        },
-      ]);
-      expect(status(t, id)).toEqual({ status: "sent" });
+    it("sets no alarm while no agent is connected", async () => {
+      vi.useFakeTimers({ now: START });
+      const harness = await setup();
+      expect(harness.alarmAt()).toBeNull();
+      harness.watch();
+      harness.connect("n1", "0.7.25");
+      await harness.settled();
+      expect(harness.alarmAt()).toBeNull();
     });
 
-    it("leaves actions queued when the connection has not answered for a minute", async () => {
-      const t = setup();
-      const ws = await t.connect("0.7.26");
-      const id = await queue(t);
-      vi.setSystemTime(BASE + 61_000);
-      expect(await poke(t)).toEqual({ poked: 1 });
-      expect(ws.replies()).toEqual([{ type: "poke" }]);
-      expect(status(t, id)).toEqual({ status: "queued" });
+    it("arms one alarm 60 seconds out for the first agent and leaves it for the next", async () => {
+      vi.useFakeTimers({ now: START });
+      const { connect, settled, alarmAt } = await setup();
+      connect("n1");
+      await settled();
+      expect(alarmAt()).toBe(START + 60_000);
     });
 
-    it("still pokes when the actions cannot be read", async () => {
-      const t = setup();
-      const ws = await t.connect("0.7.26");
-      const prepare = vi.spyOn(t.db, "prepare").mockImplementation(() => {
-        throw new Error("D1 is down");
-      });
-      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-      try {
-        expect(await poke(t)).toEqual({ poked: 1 });
-        expect(ws.replies()).toEqual([{ type: "poke" }]);
-      } finally {
-        prepare.mockRestore();
-        logged.mockRestore();
-      }
+    it("does not push the alarm out when another agent joins", async () => {
+      vi.useFakeTimers({ now: START });
+      const harness = await setup();
+      harness.connect("n1");
+      await harness.settled();
+      at(30);
+      harness.connect("n2");
+      await harness.settled();
+      expect(harness.alarmAt()).toBe(START + 60_000);
     });
 
-    it("pushes the next step of a batch inside the poke", async () => {
-      const t = setup();
-      const OTHER = "33333333-3333-4333-8333-333333333333";
-      seedNode(t.sqlite, { id: OTHER });
-      const ws = await t.connect();
-      const next = new FakeSocket();
-      await t.hub.accept(
-        next as unknown as WebSocket,
-        OTHER,
-        "standalone",
-        60,
-        "0.7.26",
-      );
-      const batch = createBatch(t.db, {
-        action: "restart",
-        mode: "rolling",
-        targets: [NODE, OTHER].map((nodeId) => ({
-          nodeId,
-          kind: "docker" as const,
-          name: "resolver",
-        })),
-        requestedBy: "owner@example.test",
-        now: BASE,
-      });
-      await t.db.batch(batch.statements);
-      await deliverActions(t.db, NODE, BASE);
-      await t.hub.webSocketMessage(
-        ws as unknown as WebSocket,
-        JSON.stringify({
-          id: 1,
-          type: "actions",
-          report: {
-            nodeId: NODE,
-            results: [
-              {
-                id: batch.actions[0]!.id,
-                ok: true,
-                exitCode: 0,
-                output: "",
-                finishedAt: new Date(BASE).toISOString(),
-              },
-            ],
-          },
-        }),
-      );
-      expect(next.replies()).toEqual([
-        {
-          type: "poke",
-          actions: [expect.objectContaining({ id: batch.actions[1]!.id })],
-        },
-      ]);
-    });
-  });
-
-  it("asks again for a stalled update and keeps the agent's reason, like the HTTP route", async () => {
-    const t = setup();
-    t.sqlite
-      .prepare(
-        "UPDATE nodes SET update_requested_version = '0.7.21', update_requested_at = ?, update_attempts = 1 WHERE id = ?",
-      )
-      .run(new Date(BASE - 16 * 60_000).toISOString(), NODE);
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, {
-      ...heartbeat(10),
-      update: { version: "0.7.21", message: "download stalled" },
-    });
-    const row = t.sqlite
-      .prepare(
-        "SELECT update_requested_at, update_attempts, update_error FROM nodes WHERE id = ?",
-      )
-      .get(NODE) as {
-      update_requested_at: string;
-      update_attempts: number;
-      update_error: string;
-    };
-    expect(row).toMatchObject({
-      update_requested_at: new Date(BASE + 5_000).toISOString(),
-      update_attempts: 2,
-      update_error: "download stalled",
-    });
-    expect(ws.replies().at(-1)).toMatchObject({
-      response: {
-        update: {
-          version: "0.7.21",
-          requestedAt: new Date(BASE + 5_000).toISOString(),
-        },
-      },
-    });
-  });
-
-  it("remembers an alert mail that could not go out until one does", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    const mailState = async () =>
-      (
-        (await (
-          await t.hub.fetch(new Request("https://fleet/live"))
-        ).json()) as { mail: { failedAt: string; error: string } | null }
-      ).mail;
-    expect(await mailState()).toBeNull();
-    t.failMail(true);
-    await t.send(ws, BASE + 5_000, heartbeat(10, [result("DOWN")]));
-    await t.send(ws, BASE + 65_000, heartbeat(10, [result("DOWN")]));
-    expect(await mailState()).toEqual({
-      failedAt: new Date(BASE + 65_000).toISOString(),
-      error: "destination address not verified",
-    });
-    t.failMail(false);
-    const disk = {
-      ...heartbeat(10),
-      metrics: {
-        ...heartbeat(10).metrics,
-        diskUsedBytes: 96,
-        diskTotalBytes: 100,
-      },
-    };
-    await t.send(ws, BASE + 125_000, disk);
-    expect(t.mail.length).toBe(1);
-    expect(await mailState()).toBeNull();
-  });
-
-  it("keeps the results of a report whose inventory it cannot read", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    const action = "77777777-7777-4777-8777-777777777777";
-    t.sqlite
-      .prepare(
-        `INSERT INTO actions (id, batch_id, position, mode, node_id, kind, name, action,
-           status, requested_by, requested_at, deliverable_at, sent_at)
-         VALUES (?, ?, 0, 'rolling', ?, 'docker', 'resolver', 'restart', 'sent', 'owner', ?, ?, ?)`,
-      )
-      .run(
-        action,
-        action,
-        NODE,
-        new Date(BASE).toISOString(),
-        new Date(BASE).toISOString(),
-        new Date(BASE).toISOString(),
-      );
-    vi.setSystemTime(BASE + 5_000);
-    await t.hub.webSocketMessage(
-      ws as unknown as WebSocket,
-      JSON.stringify({
-        id: 9,
-        type: "actions",
-        report: {
-          nodeId: NODE,
-          results: [
-            {
-              id: action,
-              ok: true,
-              exitCode: 0,
-              output: "restarted",
-              finishedAt: new Date(BASE + 4_000).toISOString(),
-            },
-          ],
-          inventory: {
-            hash: "b".repeat(64),
-            services: [
-              {
-                kind: "docker",
-                name: "bad name!",
-                state: "running",
-                since: null,
-                system: false,
-              },
-            ],
-          },
-        },
-      }),
-    );
-    expect(ws.replies().at(-1)).toMatchObject({
-      id: 9,
-      type: "actions",
-      response: { ok: true },
-    });
-    expect(
-      (ws.replies().at(-1) as { response: { inventoryHash: string | null } })
-        .response.inventoryHash,
-    ).not.toBe("b".repeat(64));
-    expect(
-      t.sqlite.prepare("SELECT status FROM actions WHERE id = ?").get(action),
-    ).toEqual({ status: "done" });
-  });
-
-  it("tells the live view when each server connected", async () => {
-    const t = setup();
-    vi.setSystemTime(BASE + 1_000);
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10));
-    const live = (await (
-      await t.hub.fetch(new Request("https://fleet/live"))
-    ).json()) as { nodes: Record<string, { connectedAt: number }> };
-    expect(live.nodes[NODE]?.connectedAt).toBe(BASE + 1_000);
-  });
-
-  describe("dashboards watching", () => {
-    const changes = (ws: FakeSocket) =>
-      ws
-        .replies()
-        .filter((reply) => reply.type === "changed")
-        .map((reply) => reply.topics);
-
-    it("hears when a server connects, reports a check change and leaves", async () => {
-      const t = setup();
-      const viewer = new FakeSocket();
-      await t.hub.watch(viewer as unknown as WebSocket);
-      const ws = await t.connect();
-      await t.send(ws, BASE + 5_000, heartbeat(10, [result("UP")]));
-      expect(changes(viewer)).toEqual([["nodes", "checks"]]);
-      await t.send(ws, BASE + 65_000, heartbeat(20, [result("UP")]));
-      expect(changes(viewer)).toHaveLength(1);
-      await t.hub.webSocketClose(ws as unknown as WebSocket);
-      expect(changes(viewer).at(-1)).toEqual(["nodes"]);
+    it("sets the next alarm 60 seconds on while an agent remains", async () => {
+      vi.useFakeTimers({ now: START });
+      const harness = await setup();
+      const ws = harness.connect("n1");
+      await harness.settled();
+      at(60);
+      harness.ping(ws);
+      await harness.fire();
+      expect(ws.closed).toBeNull();
+      expect(harness.alarmAt()).toBe(START + 120_000);
     });
 
-    it("hears when setup moves on, writing it to D1 only when it changes", async () => {
-      const t = setup();
-      const viewer = new FakeSocket();
-      await t.hub.watch(viewer as unknown as WebSocket);
-      const ws = await t.connect();
-      const stored = () =>
-        (
-          t.sqlite
-            .prepare("SELECT setup FROM nodes WHERE id = ?")
-            .get(NODE) as {
-            setup: string | null;
-          }
-        ).setup;
-      const upgrade = { phase: "upgrade" as const, step: 2, of: 6 };
-      await t.send(ws, BASE + 5_000, { ...heartbeat(10), setup: upgrade });
-      expect(JSON.parse(stored() ?? "null")).toEqual(upgrade);
-      expect(changes(viewer)).toEqual([["nodes"]]);
-      const before = t.changes();
-      await t.send(ws, BASE + 65_000, { ...heartbeat(10), setup: upgrade });
-      expect(t.changes() - before).toBe(0);
-      expect(changes(viewer)).toHaveLength(1);
-      const stopped = { ...upgrade, stopped: true as const };
-      await t.send(ws, BASE + 70_000, { ...heartbeat(10), setup: stopped });
-      expect(JSON.parse(stored() ?? "null")).toEqual(stopped);
-      expect(changes(viewer).at(-1)).toEqual(["nodes"]);
-      await t.send(ws, BASE + 130_000, heartbeat(10));
-      expect(stored()).toBeNull();
-      expect(changes(viewer)).toHaveLength(3);
+    it("does not set another alarm when the last agent was closed", async () => {
+      vi.useFakeTimers({ now: START });
+      const harness = await setup();
+      const ws = harness.connect("n1");
+      await harness.settled();
+      at(200);
+      await harness.fire();
+      expect(ws.closed?.code).toBe(4408);
+      expect(harness.alarmAt()).toBeNull();
     });
 
-    it("hears action results and inventories, and what the Worker announces", async () => {
-      const t = setup();
-      const viewer = new FakeSocket();
-      await t.hub.watch(viewer as unknown as WebSocket);
-      const ws = await t.connect();
-      await t.hub.webSocketMessage(
-        ws as unknown as WebSocket,
-        JSON.stringify({
-          id: 1,
-          type: "actions",
-          report: { nodeId: NODE, inventory: { hash: "a".repeat(64) } },
-        }),
-      );
-      expect(changes(viewer)).toEqual([["actions", "services"]]);
-      await t.hub.fetch(
-        new Request("https://fleet/announce", {
-          method: "POST",
-          body: JSON.stringify({ topics: ["all"] }),
-        }),
-      );
-      expect(changes(viewer).at(-1)).toEqual(["all"]);
+    it("does not set another alarm when the agent had already closed", async () => {
+      vi.useFakeTimers({ now: START });
+      const harness = await setup();
+      harness.connect("n1").close(1001, "gone");
+      await harness.settled();
+      at(60);
+      await harness.fire();
+      expect(harness.alarmAt()).toBeNull();
     });
-
-    it("keeps watchers out of the live view, the agents' sockets and window flushing", async () => {
-      const t = setup();
-      const viewer = new FakeSocket();
-      await t.hub.watch(viewer as unknown as WebSocket);
-      await t.hub.webSocketMessage(viewer as unknown as WebSocket, "hello");
-      expect(viewer.replies()).toEqual([]);
-      const live = await (
-        await t.hub.fetch(new Request("https://fleet/live"))
-      ).json();
-      expect(live).toEqual({ nodes: {}, mail: null });
-      await t.hub.webSocketClose(viewer as unknown as WebSocket);
-      expect(t.windows()).toEqual([]);
-    });
-  });
-
-  it("mails a new serious security finding once", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    let id = 1000;
-    const inventory = (hash: string, ids: string[]) =>
-      t.hub.webSocketMessage(
-        ws as unknown as WebSocket,
-        JSON.stringify({
-          id: (id += 1),
-          type: "actions",
-          report: {
-            nodeId: NODE,
-            inventory: {
-              hash: hash.repeat(64),
-              services: [],
-              security: {
-                checkedAt: "2026-10-05T10:00:00.000Z",
-                findings: ids.map((finding) => ({
-                  id: finding,
-                  severity: "serious",
-                  detail: `${finding} detail`,
-                })),
-                recipes: [],
-                lockdown: false,
-                rebootHour: null,
-              },
-            },
-          },
-        }),
-      );
-    await inventory("a", ["ssh-password"]);
-    await inventory("b", ["ssh-password"]);
-    await inventory("c", ["ssh-password", "os-eol"]);
-    expect(t.mail.map((message) => message.subject)).toEqual([
-      `[Krynodes] ${NODE}: 1 serious security finding`,
-      `[Krynodes] ${NODE}: 1 serious security finding`,
-    ]);
-    expect(t.mail[1]!.text).toContain("os-eol detail");
   });
 });
 
-describe("FleetHub list version", () => {
-  const version = async (hub: FleetHub) =>
-    (
-      (await (
-        await hub.fetch(new Request("https://fleet/version"))
-      ).json()) as {
-        version: string;
-      }
-    ).version;
+const S1 = "11111111-1111-4111-8111-111111111111";
+const S2 = "22222222-2222-4222-8222-222222222222";
+const S3 = "44444444-4444-4444-8444-444444444444";
+const L1 = "33333333-3333-4333-8333-333333333333";
+const RANGE = "10.88.37.0/24";
+const AT = "2026-11-22T00:00:00.000Z";
+const NUMBER: Record<string, number> = { [S1]: 1, [S2]: 2, [S3]: 3, [L1]: 4 };
+const NAME: Record<string, string> = {
+  [S1]: "server-1",
+  [S2]: "server-2",
+  [S3]: "server-3",
+  [L1]: "laptop-1",
+};
 
-  it("moves on a change and stands through a quiet heartbeat", async () => {
-    const t = setup();
-    const ws = await t.connect();
-    await t.send(ws, BASE + 5_000, heartbeat(10, [result("UP")]));
-    const settled = await version(t.hub);
-    await t.send(ws, BASE + 65_000, heartbeat(20, [result("UP")]));
-    expect(await version(t.hub)).toBe(settled);
-    await t.send(ws, BASE + 125_000, heartbeat(20, [result("DOWN")]));
-    const failed = await version(t.hub);
-    expect(failed).not.toBe(settled);
-    t.hub.announce(["services"]);
-    expect(await version(t.hub)).not.toBe(failed);
+const wgKey = (n: number) => Buffer.alloc(32, n).toString("base64");
+
+type Entry = Record<string, unknown> & { node: string; kind?: string };
+
+const entry = (node: string, extra: Partial<Entry> = {}): Entry => ({
+  node,
+  name: NAME[node]!,
+  address: `10.88.37.${NUMBER[node]! * 10}`,
+  key: wgKey(NUMBER[node]!),
+  signer: wgKey(NUMBER[node]! + 100),
+  sealKey: Buffer.alloc(65, NUMBER[node]!).toString("base64url"),
+  port: 51820,
+  mtu: null,
+  endpoint: `203.0.113.${NUMBER[node]! * 10}:51820`,
+  nat: false,
+  psk: {},
+  ...extra,
+});
+
+function documentOf(
+  version: number,
+  members: Entry[],
+  extra: Record<string, unknown> = {},
+) {
+  return {
+    v: 1,
+    version,
+    range: RANGE,
+    port: 51820,
+    mtu: 1420,
+    members: members.map((one) => ({
+      ...one,
+      psk: Object.fromEntries(
+        members
+          .filter(
+            (other) =>
+              other !== one &&
+              !(one.kind === "laptop" && other.kind === "laptop"),
+          )
+          .map((other) => [other.node, "c2VhbGVk"]),
+      ),
+    })),
+    blocked: [],
+    allow: [],
+    ...extra,
+  };
+}
+
+const envelope = (document: object) =>
+  JSON.stringify({
+    grant: {
+      credentialId: "pk1",
+      authenticatorData: Buffer.alloc(37, 5).toString("base64url"),
+      clientDataJSON: "e30",
+      signature: "c2ln",
+      grant: "e30",
+    },
+    document: Buffer.from(JSON.stringify(document)).toString("base64url"),
+    signature: "c2ln",
+  });
+
+const joining = (
+  id: string,
+  version = 0,
+  extra: Record<string, unknown> = {},
+) => ({
+  version,
+  key: wgKey(NUMBER[id]!),
+  signer: wgKey(NUMBER[id]! + 100),
+  ready: true,
+  reason: null,
+  ...extra,
+});
+
+const helloFrom = (id: string, network: object | null) => ({
+  ...hello,
+  hostname: NAME[id],
+  kind: id === L1 ? "laptop" : "server",
+  trust: null,
+  network,
+});
+
+const meshReplies = (ws: FakeSocket) =>
+  ws.replies().filter((message) => message.type !== "checks");
+
+const noHints = {
+  type: "hints",
+  endpoints: [],
+  announced: [],
+  meetings: [],
+  held: [],
+  connected: [],
+};
+
+async function signerOf() {
+  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
+  const raw = (await crypto.subtle.exportKey(
+    "raw",
+    pair.publicKey,
+  )) as ArrayBuffer;
+  return {
+    public: Buffer.from(raw).toString("base64"),
+    async announce(node: string, key: string) {
+      const signature = await crypto.subtle.sign(
+        { name: "Ed25519" },
+        pair.privateKey,
+        new TextEncoder().encode(`krynodes-network-key\n${node}\n${key}`),
+      );
+      return Buffer.from(signature).toString("base64url");
+    },
+  };
+}
+
+async function mesh() {
+  const harness = await setup();
+  const { db } = harness;
+  await db.prepare("DELETE FROM nodes WHERE id = 'n1'").run();
+  for (const id of [S1, S2, S3, L1]) {
+    await db
+      .prepare(
+        "INSERT INTO nodes (id, name, agent_token_hash, enrolled_at, kind) VALUES (?1, ?2, ?1, ?3, ?4)",
+      )
+      .bind(id, NAME[id]!, AT, id === L1 ? "laptop" : "server")
+      .run();
+  }
+  const store = async (
+    document: ReturnType<typeof documentOf>,
+    deleted = false,
+  ) => {
+    await db
+      .prepare(
+        "INSERT INTO network_documents (version, signed, hash, created_at) VALUES (?1, ?2, ?3, ?4)",
+      )
+      .bind(document.version, envelope(document), `h${document.version}`, AT)
+      .run();
+    await db
+      .prepare(
+        `INSERT INTO network (id, cidr, port, mtu, version, deleted, created_at)
+         VALUES (1, ?1, 51820, 1420, ?2, ?3, ?4)
+         ON CONFLICT (id) DO UPDATE SET cidr = excluded.cidr, version = excluded.version,
+           deleted = excluded.deleted`,
+      )
+      .bind(document.range, document.version, deleted ? 1 : 0, AT)
+      .run();
+  };
+  const member = async (
+    id: string,
+    state: "requested" | "rejected" | "in" | "leaving",
+    applied = 0,
+    signer = wgKey(NUMBER[id]! + 100),
+  ) => {
+    await db
+      .prepare(
+        "INSERT INTO network_members (node_id, state, key, signer, ready, applied, since) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6)",
+      )
+      .bind(id, state, wgKey(NUMBER[id]!), signer, applied, AT)
+      .run();
+  };
+  const memberRow = (id: string) =>
+    db
+      .prepare(
+        "SELECT state, key, signer, ready, reason, port, mtu, applied, failure, announce_key, announce_signature FROM network_members WHERE node_id = ?",
+      )
+      .bind(id)
+      .first<Record<string, unknown>>();
+  const memberWrites = () =>
+    harness.writes.filter((sql) => sql.includes("network_members")).length;
+  return { ...harness, store, member, memberRow, memberWrites };
+}
+
+describe("FleetHub private network", () => {
+  it("a member behind by two versions gets both after hello", async () => {
+    const { store, member, connect, say } = await mesh();
+    const members = [entry(S1), entry(S2)];
+    const v2 = documentOf(2, members, { dns: ["10.88.37.10"] });
+    const v3 = documentOf(3, members, { mtu: 1400 });
+    for (const document of [documentOf(1, members), v2, v3]) {
+      await store(document);
+    }
+    await member(S1, "in", 3);
+    await member(S2, "in", 1);
+    const ws = connect(S2);
+    await say(ws, helloFrom(S2, joining(S2, 1)));
+    expect(meshReplies(ws)).toEqual([
+      { type: "document", version: 2, signed: envelope(v2) },
+      { type: "document", version: 3, signed: envelope(v3) },
+      {
+        ...noHints,
+        endpoints: [{ key: wgKey(1), endpoint: "203.0.113.10:51820" }],
+      },
+    ]);
+  });
+
+  it("a document is pushed again after the hub forgot its memory", async () => {
+    const harness = await mesh();
+    const members = [entry(S1), entry(S2)];
+    const v2 = documentOf(2, members, { mtu: 1400 });
+    await harness.store(documentOf(1, members));
+    await harness.store(v2);
+    await harness.member(S1, "in", 2);
+    await harness.member(S2, "in", 1);
+    const first = harness.connect(S2);
+    await harness.hub.fetch(post("/document", { version: 2 }));
+    const pushed = { type: "document", version: 2, signed: envelope(v2) };
+    expect(first.replies()).toEqual([pushed]);
+    harness.forget();
+    const again = harness.connect(S2);
+    await harness.say(again, helloFrom(S2, joining(S2, 1)));
+    expect(meshReplies(again)[0]).toEqual(pushed);
+    const sent = again.sent.length;
+    harness.forget();
+    await harness.say(again, {
+      type: "applied",
+      version: 1,
+      ok: true,
+      message: "Already applied.",
+    });
+    expect(again.sent).toHaveLength(sent);
+  });
+
+  it("a hello that changed nothing writes nothing", async () => {
+    const { store, member, memberRow, memberWrites, connect, say, watch } =
+      await mesh();
+    await store(documentOf(1, [entry(S1)]));
+    await member(S1, "in", 1);
+    const dashboard = watch();
+    const cannot = joining(S3, 0, {
+      ready: false,
+      reason: "This kernel has no WireGuard.",
+    });
+    await say(connect(S3), helloFrom(S3, cannot));
+    expect(await memberRow(S3)).toMatchObject({
+      state: "requested",
+      key: wgKey(3),
+      signer: wgKey(103),
+      ready: 0,
+      reason: "This kernel has no WireGuard.",
+    });
+    expect(memberWrites()).toBe(1);
+    expect(dashboard.replies()).toContainEqual({
+      type: "changed",
+      topics: ["network", "fleet"],
+    });
+    await say(connect(S3), helloFrom(S3, cannot));
+    await say(connect(S1), helloFrom(S1, joining(S1, 1)));
+    await say(connect(S1), helloFrom(S1, joining(S1, 1)));
+    expect(memberWrites()).toBe(1);
+    await say(connect(S3), helloFrom(S3, joining(S3)));
+    expect(memberWrites()).toBe(2);
+    expect(await memberRow(S3)).toMatchObject({ ready: 1, reason: null });
+  });
+
+  it("a rejected machine is not asked again", async () => {
+    const { store, member, memberRow, connect, say, db } = await mesh();
+    await store(documentOf(1, [entry(S1)]));
+    await member(S3, "rejected");
+    const ws = connect(S3);
+    await say(ws, helloFrom(S3, joining(S3, 0, { key: wgKey(33) })));
+    expect(await memberRow(S3)).toMatchObject({
+      state: "rejected",
+      key: wgKey(33),
+    });
+    expect(
+      await db.prepare("SELECT COUNT(*) AS n FROM network_members").first(),
+    ).toEqual({ n: 1 });
+    expect(meshReplies(ws)).toEqual([]);
+  });
+
+  it("links that did not flip write nothing", async () => {
+    const { store, member, connect, say, writes, watch, db } = await mesh();
+    await store(documentOf(1, [entry(S1), entry(S2), entry(S3)]));
+    for (const id of [S1, S2, S3]) await member(id, "in", 1);
+    const ws = connect(S1);
+    const now = Math.floor(Date.now() / 1000);
+    const link = (n: number, answering: boolean, ms: number | null) => ({
+      key: wgKey(n),
+      handshake: answering ? now - 10 : null,
+      rx: 1,
+      tx: 1,
+      endpoint: null,
+      ms,
+    });
+    const linkWrites = () =>
+      writes.filter((sql) => sql.includes("network_links")).length;
+    const links = (ms: number) => ({
+      type: "links",
+      links: [link(2, true, ms), link(3, false, null), link(9, true, 1)],
+    });
+    await say(ws, links(3.5));
+    expect(
+      await db
+        .prepare("SELECT a, b, answering, ms FROM network_links ORDER BY b")
+        .all()
+        .then((rows) => rows.results),
+    ).toEqual([
+      { a: S1, b: S2, answering: 1, ms: 3.5 },
+      { a: S1, b: S3, answering: 0, ms: null },
+    ]);
+    const written = linkWrites();
+    const dashboard = watch();
+    await say(ws, links(3.5));
+    await say(ws, links(3.9));
+    expect(linkWrites()).toBe(written);
+    expect(dashboard.sent).toEqual([]);
+    await say(ws, {
+      type: "links",
+      links: [link(2, true, 3.5), link(3, true, 12)],
+    });
+    expect(linkWrites()).toBe(written + 1);
+    expect(dashboard.replies()).toEqual([
+      { type: "changed", topics: ["network", "fleet"] },
+    ]);
+  });
+
+  it("an announce reaches online peers only", async () => {
+    const { store, member, memberRow, connect, say } = await mesh();
+    const signer = await signerOf();
+    await store(
+      documentOf(1, [
+        entry(S1),
+        entry(S2, { signer: signer.public }),
+        entry(S3),
+      ]),
+    );
+    await member(S1, "in", 1);
+    await member(S2, "in", 1, signer.public);
+    await member(S3, "in", 1);
+    await member(L1, "requested");
+    const one = connect(S1);
+    const two = connect(S2);
+    const stranger = connect(L1);
+    const key = wgKey(52);
+    await say(two, { type: "announce", key, signature: "c2lnbmF0dXJl" });
+    expect(one.sent).toEqual([]);
+    expect((await memberRow(S2))?.announce_key).toBeNull();
+    const signature = await signer.announce(S2, key);
+    await say(two, { type: "announce", key, signature });
+    expect(one.replies()).toEqual([
+      { ...noHints, announced: [{ node: S2, key, signature }] },
+    ]);
+    expect(two.sent).toEqual([]);
+    expect(stranger.sent).toEqual([]);
+    expect(await memberRow(S2)).toMatchObject({
+      key: wgKey(2),
+      announce_key: key,
+      announce_signature: signature,
+    });
+    await say(two, { type: "announce", key, signature });
+    expect(one.sent).toHaveLength(1);
+  });
+
+  it("a meet for a stranger is ignored", async () => {
+    const harness = await mesh();
+    const { store, member, connect, say } = harness;
+    await store(
+      documentOf(1, [
+        entry(S1),
+        entry(S2, { nat: true, endpoint: null }),
+        entry(L1, {
+          kind: "laptop",
+          nat: true,
+          endpoint: null,
+          relay: { [S2]: 51920 },
+        }),
+      ]),
+    );
+    for (const id of [S1, S2, L1]) await member(id, "in", 1);
+    const laptop = connect(L1);
+    const behind = connect(S2);
+    const open = connect(S1);
+    const stranger = connect(S3);
+    await say(laptop, { type: "meet", via: S3 });
+    await say(laptop, { type: "meet", via: S2 });
+    await say(stranger, { type: "meet", via: S1 });
+    await say(behind, { type: "meet", via: S1 });
+    for (const ws of [laptop, behind, open, stranger]) {
+      expect(ws.sent).toEqual([]);
+    }
+    await say(laptop, { type: "meet", via: S1 });
+    const met = { ...noHints, meetings: [{ laptop: L1, via: S1 }] };
+    expect(laptop.replies()).toEqual([{ ...met, connected: [S2] }]);
+    expect(behind.replies()).toEqual([met]);
+    expect(open.sent).toEqual([]);
+    await say(laptop, { type: "meet", via: S1 });
+    expect(behind.sent).toHaveLength(1);
+    const writes = harness.writes.length;
+    const via = await harness.hub.fetch(new Request("https://fleet/via"));
+    expect(await via.json()).toEqual({ [L1]: S1 });
+    expect(harness.writes.length).toBe(writes);
+  });
+
+  it("refresh is sent at most once a minute", async () => {
+    const START = Date.parse("2026-11-22T08:00:00.000Z");
+    vi.useFakeTimers({ now: START });
+    const harness = await mesh();
+    await harness.member(S1, "in", 1);
+    await harness.member(S2, "in", 1);
+    await harness.member(S3, "requested");
+    const sockets = [S1, S2, S3].map((id) => harness.connect(id));
+    const refresh = () => harness.hub.fetch(post("/refresh", {}));
+    expect((await refresh()).status).toBe(204);
+    expect(sockets.map((ws) => ws.sent.length)).toEqual([1, 1, 0]);
+    expect(sockets[0]!.replies()).toEqual([{ type: "refresh" }]);
+    vi.setSystemTime(START + 30_000);
+    await refresh();
+    harness.forget();
+    vi.setSystemTime(START + 59_000);
+    await refresh();
+    expect(sockets.map((ws) => ws.sent.length)).toEqual([1, 1, 0]);
+    vi.setSystemTime(START + 60_000);
+    await refresh();
+    expect(sockets.map((ws) => ws.sent.length)).toEqual([2, 2, 0]);
+  });
+
+  it("a rekey result is written onto a request and taken as an announce from a member", async () => {
+    const { db, store, member, memberRow, connect, say } = await mesh();
+    const signer = await signerOf();
+    await store(
+      documentOf(1, [entry(S1), entry(S2, { signer: signer.public })]),
+    );
+    await member(S1, "in", 1);
+    await member(S2, "in", 1, signer.public);
+    await member(S3, "requested");
+    for (const [id, node] of [
+      ["a2", S2],
+      ["a3", S3],
+    ] as const) {
+      await db
+        .prepare(
+          "INSERT INTO actions (id, node_id, kind, name, action, title, status, created_at) VALUES (?1, ?2, 'network', ?3, 'rekey', 'New Keys', 'sent', ?4)",
+        )
+        .bind(id, node, NAME[node]!, AT)
+        .run();
+    }
+    const one = connect(S1);
+    const rekeyed = (key: string, signerKey: string, signature: string) =>
+      JSON.stringify({
+        key,
+        signer: signerKey,
+        fingerprint: "ABCD-ABCD-ABCD-ABCD",
+        signature,
+      });
+    await say(connect(S3), {
+      type: "result",
+      id: "a3",
+      ok: true,
+      message: rekeyed(wgKey(53), wgKey(103), "c2ln"),
+    });
+    expect(await memberRow(S3)).toMatchObject({
+      state: "requested",
+      key: wgKey(53),
+      signer: wgKey(103),
+      announce_key: null,
+    });
+    const key = wgKey(52);
+    const signature = await signer.announce(S2, key);
+    await say(connect(S2), {
+      type: "result",
+      id: "a2",
+      ok: true,
+      message: rekeyed(key, signer.public, signature),
+    });
+    expect(await memberRow(S2)).toMatchObject({
+      key: wgKey(2),
+      announce_key: key,
+      announce_signature: signature,
+    });
+    expect(one.replies()).toEqual([
+      { ...noHints, announced: [{ node: S2, key, signature }] },
+    ]);
+  });
+
+  it("a prepare result writes its keys, port and mtu onto the request", async () => {
+    const { db, member, memberRow, connect, say } = await mesh();
+    await member(S3, "requested");
+    for (const id of ["a3", "a4"]) {
+      await db
+        .prepare(
+          "INSERT INTO actions (id, node_id, kind, name, action, title, status, created_at) VALUES (?1, ?2, 'network', 'server-3', 'prepare', 'Prepare', 'sent', ?3)",
+        )
+        .bind(id, S3, AT)
+        .run();
+    }
+    const ws = connect(S3);
+    const prepared = {
+      key: wgKey(63),
+      signer: wgKey(163),
+      port: 51821,
+      mtu: 1420,
+    };
+    await say(ws, {
+      type: "result",
+      id: "a4",
+      ok: false,
+      message: JSON.stringify(prepared),
+    });
+    expect(await memberRow(S3)).toMatchObject({ key: wgKey(3), port: null });
+    await say(ws, {
+      type: "result",
+      id: "a3",
+      ok: true,
+      message: JSON.stringify(prepared),
+    });
+    expect(await memberRow(S3)).toMatchObject(prepared);
+  });
+
+  it("a failed apply keeps applied and stores its message for the Network page", async () => {
+    const { store, member, memberRow, connect, say, watch } = await mesh();
+    const members = [entry(S1), entry(S2)];
+    await store(documentOf(1, members));
+    await store(documentOf(2, members, { mtu: 1400 }));
+    await member(S2, "in", 1);
+    const ws = connect(S2);
+    const dashboard = watch();
+    const failed = "the document names another key for server-2";
+    await say(ws, { type: "applied", version: 2, ok: false, message: failed });
+    expect(await memberRow(S2)).toMatchObject({ applied: 1, failure: failed });
+    expect(ws.sent).toEqual([]);
+    expect(dashboard.replies()).toEqual([
+      { type: "changed", topics: ["network"] },
+    ]);
+    await say(ws, {
+      type: "applied",
+      version: 2,
+      ok: true,
+      message: "Applied version 2.",
+    });
+    expect(await memberRow(S2)).toMatchObject({ applied: 2, failure: null });
+  });
+
+  it("a leaving machine is let go once it applied a document without it", async () => {
+    const { store, member, memberRow, connect, say } = await mesh();
+    await store(documentOf(1, [entry(S1), entry(S2)]));
+    const v2 = documentOf(2, [entry(S1)]);
+    await store(v2);
+    await member(S1, "in", 2);
+    await member(S2, "leaving", 1);
+    const ws = connect(S2);
+    await say(ws, helloFrom(S2, joining(S2, 1)));
+    expect(meshReplies(ws)).toEqual([
+      { type: "document", version: 2, signed: envelope(v2) },
+    ]);
+    await say(ws, {
+      type: "applied",
+      version: 2,
+      ok: true,
+      message: "Left the private network.",
+    });
+    expect(await memberRow(S2)).toBeNull();
+    await say(connect(S2), helloFrom(S2, joining(S2, 2, { key: wgKey(42) })));
+    expect(await memberRow(S2)).toMatchObject({
+      state: "requested",
+      key: wgKey(42),
+    });
+  });
+
+  it("a machine still on a deleted network is walked out of it as a fresh request", async () => {
+    const { store, member, memberRow, connect, say } = await mesh();
+    await store(documentOf(1, [entry(S1), entry(S2)]));
+    const v2 = documentOf(2, [], { deleted: true });
+    await store(v2, true);
+    const v3 = documentOf(3, [entry(S1, { address: "10.88.38.10" })], {
+      range: "10.88.38.0/24",
+      parent: "h".repeat(43),
+    });
+    await store(v3);
+    await member(S1, "in", 3);
+    const ws = connect(S2);
+    await say(ws, helloFrom(S2, joining(S2, 1)));
+    expect(await memberRow(S2)).toMatchObject({ state: "requested" });
+    expect(meshReplies(ws)).toEqual([
+      { type: "document", version: 2, signed: envelope(v2) },
+      { type: "document", version: 3, signed: envelope(v3) },
+    ]);
+    const fresh = connect(S3);
+    await say(fresh, helloFrom(S3, joining(S3)));
+    expect(meshReplies(fresh)).toEqual([]);
+  });
+});
+
+describe("FleetHub private network, fix round 1", () => {
+  const documents = (ws: { replies(): Record<string, unknown>[] }) =>
+    ws
+      .replies()
+      .filter((reply) => reply.type === "document")
+      .map((reply) => reply.version);
+
+  it("a member n versions behind gets n documents, a batch of 64 at a time", async () => {
+    const { store, member, connect, say } = await mesh();
+    const members = [entry(S1), entry(S2)];
+    for (let version = 1; version <= 66; version += 1) {
+      await store(documentOf(version, members, { mtu: 1280 + version }));
+    }
+    await member(S1, "in", 66);
+    await member(S2, "in", 1);
+    const ws = connect(S2);
+    await say(ws, helloFrom(S2, joining(S2, 1)));
+    const range = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, index) => from + index);
+    expect(documents(ws)).toEqual(range(2, 65));
+    const applied = (
+      version: number,
+      message = `Applied version ${version}.`,
+    ) => say(ws, { type: "applied", version, ok: true, message });
+    for (let version = 2; version <= 64; version += 1) await applied(version);
+    await applied(64, "Already applied.");
+    expect(documents(ws)).toEqual(range(2, 65));
+    await applied(65);
+    expect(documents(ws)).toEqual(range(2, 66));
+    await applied(66);
+    await applied(66, "Already applied.");
+    expect(documents(ws)).toEqual(range(2, 66));
+  });
+
+  it("a refused leave keeps the row leaving with its failure", async () => {
+    const { store, member, memberRow, connect, say } = await mesh();
+    await store(documentOf(1, [entry(S1), entry(S2)]));
+    await store(documentOf(2, [entry(S1)]));
+    await member(S2, "leaving", 1);
+    const refused = "version 2 does not follow the version this server applied";
+    await say(connect(S2), {
+      type: "applied",
+      version: 2,
+      ok: false,
+      message: refused,
+    });
+    expect(await memberRow(S2)).toMatchObject({
+      state: "leaving",
+      applied: 1,
+      failure: refused,
+    });
+  });
+
+  it("a request keeps the version its machine applied, so an approval walks it on", async () => {
+    const { db, store, member, memberRow, connect, say, hub } = await mesh();
+    await store(documentOf(1, [entry(S1), entry(S2)]));
+    const v2 = documentOf(2, [], { deleted: true });
+    await store(v2, true);
+    await member(S1, "in", 2);
+    await say(connect(S2), helloFrom(S2, joining(S2, 1)));
+    expect(await memberRow(S2)).toMatchObject({
+      state: "requested",
+      applied: 1,
+    });
+    const v3 = documentOf(3, [entry(S1), entry(S2)], {
+      parent: "h".repeat(43),
+    });
+    await store(v3);
+    await db
+      .prepare("UPDATE network_members SET state = 'in' WHERE node_id = ?")
+      .bind(S2)
+      .run();
+    const ws = connect(S2);
+    await hub.fetch(post("/document", { version: 3 }));
+    expect(ws.replies()).toEqual([
+      { type: "document", version: 2, signed: envelope(v2) },
+      { type: "document", version: 3, signed: envelope(v3) },
+    ]);
+  });
+
+  it("a hello past a failed version clears the failure", async () => {
+    const { db, store, member, memberRow, connect, say } = await mesh();
+    const members = [entry(S1), entry(S2)];
+    await store(documentOf(1, members));
+    await store(documentOf(2, members, { mtu: 1400 }));
+    await member(S2, "in", 1);
+    await db
+      .prepare(
+        "UPDATE network_members SET failure = 'refused' WHERE node_id = ?",
+      )
+      .bind(S2)
+      .run();
+    await say(connect(S2), helloFrom(S2, joining(S2, 2)));
+    expect(await memberRow(S2)).toMatchObject({ applied: 2, failure: null });
+  });
+
+  it("a hello again on the same socket after leaving is taken like the first", async () => {
+    const { store, member, memberRow, memberWrites, connect, say, watch } =
+      await mesh();
+    await store(documentOf(1, [entry(S1), entry(S2)]));
+    await store(documentOf(2, [entry(S1)]));
+    await member(S1, "in", 2);
+    await member(S2, "leaving", 1);
+    const ws = connect(S2);
+    await say(ws, {
+      type: "applied",
+      version: 2,
+      ok: true,
+      message: "Left the private network.",
+    });
+    expect(await memberRow(S2)).toBeNull();
+    const dashboard = watch();
+    const fresh = joining(S2, 2, { key: wgKey(42), signer: wgKey(142) });
+    await say(ws, helloFrom(S2, fresh));
+    expect(await memberRow(S2)).toMatchObject({
+      state: "requested",
+      key: wgKey(42),
+      signer: wgKey(142),
+      applied: 2,
+    });
+    expect(dashboard.replies()).toContainEqual({
+      type: "changed",
+      topics: ["network", "fleet"],
+    });
+    const writes = memberWrites();
+    await say(ws, helloFrom(S2, fresh));
+    expect(memberWrites()).toBe(writes);
+    expect(meshReplies(ws)).toEqual([]);
+  });
+
+  it("laptops hear who behind NAT is connected in every hints and whenever it changes", async () => {
+    const { hub, store, member, memberWrites, connect, say } = await mesh();
+    const signer = await signerOf();
+    await store(
+      documentOf(1, [
+        entry(S1),
+        entry(S2, { nat: true, endpoint: null, signer: signer.public }),
+        entry(L1, {
+          kind: "laptop",
+          nat: true,
+          endpoint: null,
+          relay: { [S2]: 51920 },
+        }),
+      ]),
+    );
+    for (const id of [S1, L1]) await member(id, "in", 1);
+    await member(S2, "in", 1, signer.public);
+    const writes = memberWrites();
+    const laptop = connect(L1);
+    const open = connect(S1);
+    await say(open, helloFrom(S1, joining(S1, 1)));
+    expect(laptop.sent).toEqual([]);
+    open.sent = [];
+    const behind = connect(S2);
+    await say(behind, helloFrom(S2, joining(S2, 1)));
+    expect(laptop.replies()).toEqual([{ ...noHints, connected: [S2] }]);
+    expect(open.replies()).toEqual([]);
+    expect(memberWrites()).toBe(writes);
+    const key = wgKey(52);
+    const signature = await signer.announce(S2, key);
+    await say(behind, { type: "announce", key, signature });
+    expect(laptop.replies().at(-1)).toEqual({
+      ...noHints,
+      announced: [{ node: S2, key, signature }],
+      connected: [S2],
+    });
+    expect(open.replies().at(-1)).toEqual({
+      ...noHints,
+      announced: [{ node: S2, key, signature }],
+    });
+    laptop.sent = [];
+    const announced = memberWrites();
+    behind.close(1001, "gone");
+    await hub.webSocketClose(behind as unknown as WebSocket);
+    expect(laptop.replies()).toEqual([noHints]);
+    open.close(1001, "gone");
+    await hub.webSocketClose(open as unknown as WebSocket);
+    expect(laptop.replies()).toEqual([noHints]);
+    expect(memberWrites()).toBe(announced);
+  });
+});
+
+describe("FleetHub paths", () => {
+  const START = Date.parse("2026-11-22T08:00:00.000Z");
+  const NEW = "0.7.100";
+  const OLD = "0.7.99";
+  const SEEN2 = "198.51.100.2:41000";
+  const SEEN3 = "198.51.100.3:42000";
+
+  const linkTo = (n: number, ms: number | null, endpoint: string | null) => ({
+    key: wgKey(n),
+    handshake: ms === null ? null : Math.floor(Date.now() / 1000) - 5,
+    rx: 1,
+    tx: 1,
+    endpoint,
+    ms,
+  });
+
+  const carries = (ws: FakeSocket) =>
+    ws.replies().filter((one) => "paths" in one || "relays" in one);
+
+  async function stuck(versions: Record<string, string> = {}) {
+    vi.useFakeTimers({ now: START });
+    const harness = await mesh();
+    await harness.store(
+      documentOf(1, [
+        entry(S1),
+        entry(S2, { nat: true, endpoint: null }),
+        entry(S3, { nat: true, endpoint: null }),
+      ]),
+    );
+    const sockets: Record<string, FakeSocket> = {};
+    for (const id of [S1, S2, S3]) {
+      await harness.member(id, "in", 1);
+      sockets[id] = harness.connect(id, versions[id] ?? NEW);
+    }
+    await harness.settled();
+    for (const id of [S1, S2, S3]) {
+      await harness.say(sockets[id]!, {
+        ...helloFrom(id, joining(id, 1)),
+        version: versions[id] ?? NEW,
+      });
+    }
+    await harness.say(sockets[S1]!, {
+      type: "links",
+      links: [linkTo(2, 5, SEEN2), linkTo(3, 7, SEEN3)],
+    });
+    await harness.say(sockets[S2]!, {
+      type: "links",
+      links: [linkTo(1, 5, "203.0.113.10:51820"), linkTo(3, null, null)],
+    });
+    const hello = Object.fromEntries(
+      Object.entries(sockets).map(([id, ws]) => [id, meshReplies(ws)]),
+    );
+    for (const ws of Object.values(sockets)) ws.sent = [];
+    const at = async (ms: number) => {
+      vi.setSystemTime(START + ms);
+      await harness.fire();
+    };
+    return { ...harness, sockets, hello, at };
+  }
+
+  it("links teach the hub where a member is seen, ignoring relayed views and private addresses", async () => {
+    const { say, sockets, stored } = await stuck();
+    await say(sockets[S3]!, {
+      type: "links",
+      links: [
+        linkTo(1, 4, "203.0.113.10:51820"),
+        linkTo(2, 9, "203.0.113.10:51925"),
+      ],
+    });
+    await say(sockets[S1]!, {
+      type: "links",
+      links: [linkTo(2, 5, "192.168.1.2:51820"), linkTo(3, 7, SEEN3)],
+    });
+    expect(stored("seen")).toEqual({
+      [S1]: "203.0.113.10:51820",
+      [S2]: SEEN2,
+      [S3]: SEEN3,
+    });
+    expect(stored("heard")).toEqual({
+      [pairKey(S1, S2)]: START,
+      [pairKey(S1, S3)]: START,
+    });
+  });
+
+  it("a stuck pair gets paths hints on both ends and the meeting point gets relays", async () => {
+    const { sockets, at, hub, say, stored } = await stuck();
+    await at(STUCK_AFTER_MS);
+    expect(sockets[S2]!.replies()).toEqual([
+      { ...noHints, paths: [{ node: S3, endpoint: SEEN3 }] },
+    ]);
+    expect(sockets[S3]!.replies()).toEqual([
+      { ...noHints, paths: [{ node: S2, endpoint: SEEN2 }] },
+    ]);
+    expect(sockets[S1]!.sent).toEqual([]);
+    for (const ws of Object.values(sockets)) ws.sent = [];
+    await at(STUCK_AFTER_MS + PUNCH_FOR_MS);
+    expect(sockets[S2]!.replies()).toEqual([
+      { ...noHints, paths: [{ node: S3, endpoint: "203.0.113.10:52175" }] },
+    ]);
+    expect(sockets[S3]!.replies()).toEqual([
+      { ...noHints, paths: [{ node: S2, endpoint: "203.0.113.10:52175" }] },
+    ]);
+    expect(sockets[S1]!.replies()).toEqual([
+      { ...noHints, relays: [{ port: 52175, a: S2, b: S3 }] },
+    ]);
+    const rows = await hub.fetch(new Request("https://fleet/paths"));
+    expect(await rows.json()).toEqual([
+      { a: S1, b: S2, state: "direct", via: null, managed: false },
+      { a: S1, b: S3, state: "direct", via: null, managed: false },
+      { a: S2, b: S3, state: "relay", via: S1, managed: true },
+    ]);
+    for (const ws of Object.values(sockets)) ws.sent = [];
+    await say(sockets[S1]!, {
+      type: "links",
+      links: [linkTo(2, 5, SEEN2), linkTo(3, 7, "198.51.100.3:42001")],
+    });
+    expect(sockets[S2]!.replies()).toEqual([
+      { ...noHints, paths: [{ node: S3, endpoint: "198.51.100.3:42001" }] },
+    ]);
+    expect(sockets[S1]!.sent).toEqual([]);
+    expect(
+      (stored("paths") as Record<string, unknown>)[pairKey(S2, S3)],
+    ).toMatchObject({ state: "trying", relay: { via: S1, port: 52175 } });
+  });
+
+  it("a reconnecting member gets its full paths and retries its relayed pairs", async () => {
+    const { sockets, at, connect, say, stored, hello, hub } = await stuck();
+    expect(hello[S2]!.at(-1)).toMatchObject({ paths: [] });
+    expect(hello[S2]!.at(-1)).not.toHaveProperty("relays");
+    expect(hello[S1]!.at(-1)).toMatchObject({ paths: [], relays: [] });
+    await at(STUCK_AFTER_MS);
+    await at(STUCK_AFTER_MS + PUNCH_FOR_MS);
+    const relayed = (stored("paths") as Record<string, unknown>)[
+      pairKey(S2, S3)
+    ];
+    expect(relayed).toMatchObject({ state: "relay", via: S1, port: 52175 });
+    for (const ws of Object.values(sockets)) ws.sent = [];
+    sockets[S2]!.close(1001, "gone");
+    await hub.webSocketClose(sockets[S2] as unknown as WebSocket);
+    expect(
+      (stored("paths") as Record<string, unknown>)[pairKey(S2, S3)],
+    ).toEqual(relayed);
+    expect(sockets[S1]!.sent).toEqual([]);
+    expect(sockets[S3]!.sent).toEqual([]);
+    const again = connect(S2, NEW);
+    await say(again, { ...helloFrom(S2, joining(S2, 1)), version: NEW });
+    expect(meshReplies(again)).toEqual([
+      {
+        ...noHints,
+        endpoints: [{ key: wgKey(1), endpoint: "203.0.113.10:51820" }],
+        paths: [{ node: S3, endpoint: SEEN3 }],
+      },
+    ]);
+    expect(sockets[S3]!.replies()).toEqual([
+      { ...noHints, paths: [{ node: S2, endpoint: SEEN2 }] },
+    ]);
+    expect(sockets[S1]!.sent).toEqual([]);
+    expect(
+      (stored("paths") as Record<string, unknown>)[pairKey(S2, S3)],
+    ).toMatchObject({ state: "trying", relay: { via: S1, port: 52175 } });
+    const point = connect(S1, NEW);
+    await say(point, { ...helloFrom(S1, joining(S1, 1)), version: NEW });
+    expect(meshReplies(point).at(-1)).toMatchObject({
+      paths: [],
+      relays: [{ port: 52175, a: S2, b: S3 }],
+    });
+  });
+
+  it("a relay survives its meeting point's socket closing while its links still answer", async () => {
+    const { sockets, at, hub, say, stored, ping } = await stuck();
+    await at(STUCK_AFTER_MS);
+    await at(STUCK_AFTER_MS + PUNCH_FOR_MS);
+    await say(sockets[S2]!, {
+      type: "links",
+      links: [
+        linkTo(1, 5, "203.0.113.10:51820"),
+        linkTo(3, 9, "203.0.113.10:52175"),
+      ],
+    });
+    const relayed = (stored("paths") as Record<string, unknown>)[
+      pairKey(S2, S3)
+    ];
+    expect(relayed).toMatchObject({ state: "relay", via: S1, port: 52175 });
+    for (const ws of Object.values(sockets)) ws.sent = [];
+    ping(sockets[S2]!);
+    ping(sockets[S3]!);
+    sockets[S1]!.close(1001, "gone");
+    await hub.webSocketClose(sockets[S1] as unknown as WebSocket);
+    await at(STUCK_AFTER_MS + PUNCH_FOR_MS + RELAY_PROVE_MS);
+    expect(
+      (stored("paths") as Record<string, unknown>)[pairKey(S2, S3)],
+    ).toEqual(relayed);
+    expect(carries(sockets[S2]!)).toEqual([]);
+    expect(carries(sockets[S3]!)).toEqual([]);
+    const rows = await hub.fetch(new Request("https://fleet/paths"));
+    expect(await rows.json()).toContainEqual({
+      a: S2,
+      b: S3,
+      state: "relay",
+      via: S1,
+      managed: true,
+    });
+  });
+
+  it("an engine run reads no nodes from D1", async () => {
+    const { sockets, at, hub, say, statements } = await stuck();
+    statements.length = 0;
+    await at(STUCK_AFTER_MS);
+    await say(sockets[S1]!, {
+      type: "links",
+      links: [linkTo(2, 5, SEEN2), linkTo(3, 7, SEEN3)],
+    });
+    await at(STUCK_AFTER_MS + PUNCH_FOR_MS);
+    await hub.fetch(new Request("https://fleet/paths"));
+    expect(carries(sockets[S1]!)).not.toEqual([]);
+    expect(statements.filter((sql) => /\bFROM nodes\b/iu.test(sql))).toEqual(
+      [],
+    );
+  });
+
+  it("a document push re-plans the paths at once", async () => {
+    const { sockets, at, hub, store, stored } = await stuck();
+    await at(STUCK_AFTER_MS);
+    await at(STUCK_AFTER_MS + PUNCH_FOR_MS);
+    for (const ws of Object.values(sockets)) ws.sent = [];
+    await store(
+      documentOf(2, [
+        entry(S1),
+        entry(S2, { nat: true, endpoint: null }),
+        entry(S3, { nat: true, endpoint: null }),
+        entry(L1, {
+          kind: "laptop",
+          nat: true,
+          endpoint: null,
+          relay: { [S2]: 52175, [S3]: 52174 },
+        }),
+      ]),
+    );
+    const pushed = await hub.fetch(post("/document", { version: 2 }));
+    expect(pushed.status).toBe(204);
+    expect(
+      (stored("paths") as Record<string, unknown>)[pairKey(S2, S3)],
+    ).toMatchObject({ state: "relay", via: S1, port: 52173 });
+    expect(carries(sockets[S1]!)).toEqual([
+      { ...noHints, relays: [{ port: 52173, a: S2, b: S3 }] },
+    ]);
+    expect(carries(sockets[S2]!)).toEqual([
+      { ...noHints, paths: [{ node: S3, endpoint: "203.0.113.10:52173" }] },
+    ]);
+  });
+
+  it("an agent below PATHS_MIN_AGENT never receives paths or relays", async () => {
+    const point = await stuck({ [S1]: OLD });
+    expect(point.hello[S1]!.flatMap((one) => Object.keys(one))).not.toContain(
+      "relays",
+    );
+    await point.at(STUCK_AFTER_MS);
+    point.sockets[S2]!.sent = [];
+    point.sockets[S3]!.sent = [];
+    await point.at(STUCK_AFTER_MS + PUNCH_FOR_MS);
+    expect(point.sockets[S2]!.replies()).toEqual([{ ...noHints, paths: [] }]);
+    expect(point.sockets[S3]!.replies()).toEqual([{ ...noHints, paths: [] }]);
+    expect(carries(point.sockets[S1]!)).toEqual([]);
+    vi.useRealTimers();
+    const end = await stuck({ [S3]: OLD });
+    expect(end.hello[S3]!.flatMap((one) => Object.keys(one))).not.toContain(
+      "paths",
+    );
+    await end.at(STUCK_AFTER_MS);
+    await end.at(STUCK_AFTER_MS + PUNCH_FOR_MS);
+    for (const id of [S1, S2, S3]) {
+      expect(carries(end.sockets[id]!)).toEqual([]);
+    }
+  });
+
+  it("a punch heard by one end is direct while the other end still reports it down, until the answer window passes", async () => {
+    const { sockets, at, hub, say, ping, stored } = await stuck();
+    const state = async () =>
+      (
+        (await (
+          await hub.fetch(new Request("https://fleet/paths"))
+        ).json()) as {
+          a: string;
+          b: string;
+          state: string;
+        }[]
+      ).find((row) => row.a === S2 && row.b === S3)?.state;
+    await at(STUCK_AFTER_MS);
+    expect(await state()).toBe("trying");
+    for (const ws of Object.values(sockets)) ws.sent = [];
+    await say(sockets[S2]!, {
+      type: "links",
+      links: [linkTo(1, 5, "203.0.113.10:51820"), linkTo(3, 6, SEEN3)],
+    });
+    await say(sockets[S3]!, {
+      type: "links",
+      links: [linkTo(1, 4, "203.0.113.10:51820"), linkTo(2, null, null)],
+    });
+    expect(sockets[S2]!.replies()).toEqual([{ ...noHints, paths: [] }]);
+    expect(sockets[S3]!.replies()).toEqual([{ ...noHints, paths: [] }]);
+    expect(
+      (stored("paths") as Record<string, unknown>)[pairKey(S2, S3)],
+    ).toBeUndefined();
+    expect(await state()).toBe("direct");
+    await at(STUCK_AFTER_MS + PUNCH_FOR_MS);
+    expect(await state()).toBe("direct");
+    expect(carries(sockets[S2]!)).toHaveLength(1);
+    vi.setSystemTime(START + STUCK_AFTER_MS + 180_000);
+    for (const ws of Object.values(sockets)) ping(ws);
+    await at(STUCK_AFTER_MS + 180_000);
+    expect(await state()).toBe("trying");
+    expect(sockets[S2]!.replies().at(-1)).toEqual({
+      ...noHints,
+      paths: [{ node: S3, endpoint: SEEN3 }],
+    });
+  });
+
+  it("a machine outside the network closing runs no paths step, a member closing does", async () => {
+    const { sockets, connect, settled, hub } = await stuck();
+    const stranger = connect(L1);
+    await settled();
+    vi.setSystemTime(START + STUCK_AFTER_MS);
+    stranger.close(1001, "gone");
+    await hub.webSocketClose(stranger as unknown as WebSocket);
+    expect(sockets[S2]!.sent).toEqual([]);
+    sockets[S1]!.close(1001, "gone");
+    await hub.webSocketClose(sockets[S1] as unknown as WebSocket);
+    expect(sockets[S2]!.replies()).toEqual([
+      { ...noHints, paths: [{ node: S3, endpoint: SEEN3 }] },
+    ]);
   });
 });

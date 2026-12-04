@@ -75,12 +75,59 @@ func TestInspectLeavesAHandMadeWg0AloneAndSaysWhatItUses(t *testing.T) {
 	}
 }
 
+func TestInspectNamesThePublicAddressOfTheUplink(t *testing.T) {
+	root, run := serverWithWg0(t)
+	found := Read(context.Background(), root, run.run)
+	if found.Public == nil || *found.Public != "203.0.113.21" {
+		t.Fatalf("public %v", found.Public)
+	}
+}
+
+func TestAPrivateOnlyUplinkHasNoPublicAddress(t *testing.T) {
+	root, run := serverWithWg0(t)
+	run.respond["ip -d -j addr show"] = `[
+ {"ifname":"lo","mtu":65536,"addr_info":[{"family":"inet","local":"127.0.0.1","prefixlen":8}]},
+ {"ifname":"eth0","mtu":1500,"addr_info":[{"family":"inet","local":"10.0.0.5","prefixlen":24},{"family":"inet","local":"192.168.1.2","prefixlen":24},{"family":"inet","local":"172.16.0.3","prefixlen":12},{"family":"inet","local":"100.64.1.2","prefixlen":10},{"family":"inet","local":"169.254.1.1","prefixlen":16},{"family":"inet","local":"0.1.2.3","prefixlen":8},{"family":"inet6","local":"2001:db8::1","prefixlen":64}]},
+ {"ifname":"eth1","mtu":1500,"addr_info":[{"family":"inet","local":"198.51.100.7","prefixlen":24}]}
+]`
+	if found := Read(context.Background(), root, run.run); found.Public != nil {
+		t.Fatalf("public %v from a private uplink", *found.Public)
+	}
+	delete(run.respond, "ip -j route show default")
+	if found := Read(context.Background(), root, run.run); found.Public != nil {
+		t.Fatalf("public %v without a default route", *found.Public)
+	}
+}
+
 func TestAKernelWithoutWireGuardSaysWhy(t *testing.T) {
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "proc/vz"), 0o755)
 	found := Read(context.Background(), root, (&fakeRun{}).run)
 	if found.Kernel.OK || found.Kernel.Reason == nil || *found.Kernel.Reason != "container" || found.Tools || found.Port == nil || *found.Port != 51820 || found.MTU != nil {
 		t.Fatalf("found %+v", found)
+	}
+}
+
+func TestIptablesCountsOnlyWhenEveryToolIsThere(t *testing.T) {
+	for _, tools := range [][]string{
+		{"usr/sbin/iptables", "usr/sbin/ip6tables", "usr/sbin/iptables-restore", "usr/sbin/ip6tables-restore"},
+		{"sbin/iptables", "usr/bin/ip6tables", "sbin/iptables-restore", "usr/bin/ip6tables-restore"},
+	} {
+		root := t.TempDir()
+		for _, tool := range tools {
+			os.MkdirAll(filepath.Join(root, filepath.Dir(tool)), 0o755)
+			os.WriteFile(filepath.Join(root, tool), nil, 0o755)
+		}
+		if found := Read(context.Background(), root, (&fakeRun{}).run); !found.Iptables {
+			t.Fatalf("%q: no iptables", tools)
+		}
+		for _, missing := range tools {
+			os.Rename(filepath.Join(root, missing), filepath.Join(root, missing+".gone"))
+			if found := Read(context.Background(), root, (&fakeRun{}).run); found.Iptables {
+				t.Fatalf("%q: iptables without %s", tools, missing)
+			}
+			os.Rename(filepath.Join(root, missing+".gone"), filepath.Join(root, missing))
+		}
 	}
 }
 

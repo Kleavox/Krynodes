@@ -40,9 +40,18 @@ func TestKeysAreMadeOnceAndKeptPrivate(t *testing.T) {
 func TestANewKeyIsAnnouncedWithTheSigner(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "network")
 	before, _ := Load(dir, true)
-	after, err := Rekey(dir)
+	after, err := Next(dir)
 	if err != nil || after.Public == before.Public || after.Signer != before.Signer {
 		t.Fatalf("after %+v err %v", after, err)
+	}
+	if kept, _ := Load(dir, false); kept.Public != before.Public {
+		t.Fatal("the next key was kept before Keep")
+	}
+	if err := after.Keep(dir); err != nil {
+		t.Fatal(err)
+	}
+	if kept, _ := Load(dir, false); kept.Public != after.Public || kept.Signer != before.Signer {
+		t.Fatal("Keep did not keep the next key")
 	}
 	signature := after.Announce(nodeA)
 	if !Announced(after.Signer, nodeA, after.Public, signature) {

@@ -99,7 +99,6 @@ func TestADocumentThatBreaksItsOwnRulesIsRefused(t *testing.T) {
 		"a member field unknown":       func(document map[string]any) { member(document, 1)["allowedIPs"] = "0.0.0.0/0" },
 		"an endpoint that is a name":   func(document map[string]any) { member(document, 0)["endpoint"] = "vps-1.example.com:51820" },
 		"a parent that is not a hash":  func(document map[string]any) { document["parent"] = "abc" },
-		"a scan outside the choices":   func(document map[string]any) { document["knocks"] = map[string]any{"scan": 7, "stop": true} },
 	}
 	for name, change := range cases {
 		if _, err := Parse(edited(t, change)); err == nil {
@@ -117,9 +116,10 @@ const (
 func withLaptop(document map[string]any) {
 	laptop := map[string]any{
 		"node": nodeL, "name": "laptop-1", "address": "10.88.0.9",
-		"key":    base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)),
-		"signer": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{10}, 32)),
-		"port":   51822, "mtu": nil, "endpoint": nil, "nat": true, "kind": "laptop",
+		"key":     base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)),
+		"signer":  base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{10}, 32)),
+		"sealKey": base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{4}, 65)),
+		"port":    51822, "mtu": nil, "endpoint": nil, "nat": true, "kind": "laptop",
 		"psk":   map[string]any{nodeA: "eyJ2IjozfQ", nodeB: "eyJ2Ijo2fQ"},
 		"relay": map[string]any{nodeB: FirstRelayPort},
 	}
@@ -244,9 +244,10 @@ func withSecondNAT(document map[string]any, cut bool) {
 	withLaptop(document)
 	second := map[string]any{
 		"node": nodeN, "name": "server-2", "address": "10.88.0.4",
-		"key":    base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{13}, 32)),
-		"signer": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{14}, 32)),
-		"port":   51823, "mtu": nil, "endpoint": nil, "nat": true,
+		"key":     base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{13}, 32)),
+		"signer":  base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{14}, 32)),
+		"sealKey": base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{5}, 65)),
+		"port":    51823, "mtu": nil, "endpoint": nil, "nat": true,
 		"psk": map[string]any{nodeA: "eyJ2Ijo7fQ", nodeB: "eyJ2Ijo8fQ", nodeL: "eyJ2Ijo5fQ"},
 	}
 	if cut {
@@ -462,11 +463,27 @@ func TestTheBodyHashIsSHA256InBase64URL(t *testing.T) {
 	}
 }
 
+func TestTheBodyHashMatchesTheWorkersFixture(t *testing.T) {
+	var cases []struct{ Body, Hash string }
+	if err := json.Unmarshal(fixtureNamed(t, "document-hash.json"), &cases); err != nil || len(cases) == 0 {
+		t.Fatalf("fixture %v", err)
+	}
+	for _, want := range cases {
+		body, err := base64.RawURLEncoding.DecodeString(want.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := BodyHash(body); got != want.Hash {
+			t.Errorf("got %s want %s", got, want.Hash)
+		}
+	}
+}
+
 func TestACutMemberRendersNoPeerAndItsKeyCountsAsBlocked(t *testing.T) {
 	document := fixture(t)
 	cut := document.Members[1].Key
 	document.Members[1].Cut = true
-	if config := Render(document, document.Members[0], "private", map[string]string{}, nil, false); strings.Contains(config, cut) {
+	if config := Render(document, document.Members[0], "private", map[string]string{}, nil, false, nil); strings.Contains(config, cut) {
 		t.Fatalf("config %s", config)
 	}
 	applied := Applied{}.After(document, "h")
@@ -483,17 +500,96 @@ func TestACutMemberRendersNoPeerAndItsKeyCountsAsBlocked(t *testing.T) {
 	}
 }
 
-func TestTheStricterKnockSettingWins(t *testing.T) {
-	document := fixture(t)
-	if got := Effective(document, nil); got != (Knocks{Scan: 10, Stop: true}) {
-		t.Fatalf("default %+v", got)
+func TestADocumentWithKnocksIsRefused(t *testing.T) {
+	raw := edited(t, func(document map[string]any) { document["knocks"] = map[string]any{"scan": 10, "stop": true} })
+	if _, err := Parse(raw); err == nil {
+		t.Fatal("a document with knocks was accepted")
 	}
-	document.Knocks = &Knocks{Scan: 20, Stop: false}
-	if got := Effective(document, nil); got != (Knocks{Scan: 20, Stop: false}) {
-		t.Fatalf("document %+v", got)
+}
+
+func TestARuleNamingAStrangerIsRefused(t *testing.T) {
+	for name, rule := range map[string]map[string]any{
+		"source": {"from": map[string]any{"node": nodeC}, "to": map[string]any{"node": nodeB}, "ports": "all"},
+		"target": {"from": map[string]any{"node": nodeA}, "to": map[string]any{"node": nodeC}, "ports": "all"},
+	} {
+		raw := edited(t, func(document map[string]any) { document["allow"] = []any{rule} })
+		if _, err := Parse(raw); err == nil {
+			t.Errorf("a stranger as the %s was accepted", name)
+		}
 	}
-	if got := Effective(document, &Knocks{Scan: 5, Stop: true}); got != (Knocks{Scan: 5, Stop: true}) {
-		t.Fatalf("tightened %+v", got)
+}
+
+func TestASideWithAnEmptyOrNullNodeOrGroupIsRefused(t *testing.T) {
+	for _, side := range []map[string]any{
+		{"group": "servers", "node": ""},
+		{"node": nodeA, "group": ""},
+		{"group": "servers", "node": nil},
+		{"node": nodeA, "group": nil},
+		{"node": ""},
+		{"group": ""},
+		{"Node": nodeA},
+		{},
+	} {
+		for _, end := range []string{"from", "to"} {
+			raw := edited(t, func(document map[string]any) {
+				rule := map[string]any{"from": map[string]any{"node": nodeA}, "to": map[string]any{"node": nodeB}, "ports": "all"}
+				rule[end] = side
+				document["allow"] = []any{rule}
+			})
+			if _, err := Parse(raw); err == nil {
+				t.Errorf("%s %v was accepted", end, side)
+			}
+		}
+	}
+}
+
+func TestTheSharedAllowFixturesParseOrAreRefused(t *testing.T) {
+	var cases struct {
+		Valid []struct {
+			Why      string
+			Document json.RawMessage
+		} `json:"valid"`
+		Invalid []struct {
+			Why      string
+			Document json.RawMessage
+		} `json:"invalid"`
+	}
+	if err := json.Unmarshal(fixtureNamed(t, "network-allow.json"), &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases.Valid) == 0 || len(cases.Invalid) == 0 {
+		t.Fatal("the fixture is empty")
+	}
+	for _, valid := range cases.Valid {
+		document, err := Parse(valid.Document)
+		if err != nil {
+			t.Errorf("%s: %v", valid.Why, err)
+			continue
+		}
+		var want bytes.Buffer
+		json.Compact(&want, valid.Document)
+		if got, err := json.Marshal(document); err != nil || !bytes.Equal(got, want.Bytes()) {
+			t.Errorf("%s: marshals back as %s", valid.Why, got)
+		}
+	}
+	for _, invalid := range cases.Invalid {
+		if _, err := Parse(invalid.Document); err == nil {
+			t.Errorf("%s was accepted", invalid.Why)
+		}
+	}
+}
+
+func TestTheFingerprintMatchesTheSharedFixture(t *testing.T) {
+	var cases []struct {
+		Key, Signer, SealKey, Fingerprint string
+	}
+	if err := json.Unmarshal(fixtureNamed(t, "fingerprint.json"), &cases); err != nil || len(cases) == 0 {
+		t.Fatalf("fixture %v", err)
+	}
+	for _, want := range cases {
+		if got := Fingerprint(want.Key, want.Signer, want.SealKey); got != want.Fingerprint {
+			t.Errorf("%s: got %s want %s", want.Key, got, want.Fingerprint)
+		}
 	}
 }
 

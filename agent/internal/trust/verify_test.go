@@ -1,6 +1,7 @@
 package trust
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -109,7 +110,7 @@ func newDeployCase(t *testing.T, alg int) *deployCase {
 		t.Fatal(err)
 	}
 	return &deployCase{
-		trust:        Trust{V: 2, NodeID: testNode, Origin: testOrigin, RPID: testRPID, Version: 1, Core: []TrustKey{key}, Access: []string{"cred-1"}},
+		trust:        Trust{V: 1, NodeID: testNode, Origin: testOrigin, RPID: testRPID, Version: 1, Keys: []TrustKey{key}, Core: []string{"cred-1"}, Access: []string{"cred-1"}, RequireUV: true},
 		passkey:      passkey,
 		assertion:    assertionOptions{origin: testOrigin, rpID: testRPID, clientType: "webauthn.get", flags: flagPresent | flagVerified},
 		credentialID: "cred-1",
@@ -121,7 +122,7 @@ func newDeployCase(t *testing.T, alg int) *deployCase {
 		session: session,
 		signer:  session,
 		command: Command{
-			V: 1, ID: testID, NodeID: testNode, Kind: "compose", Name: "listmonk", Action: "deploy",
+			V: 1, ID: testID, NodeID: testNode, Kind: "host", Name: "server-1", Action: "restart",
 			IssuedAt: testNow.Format(time.RFC3339Nano), ExpiresAt: testNow.Add(10 * time.Minute).Format(time.RFC3339Nano),
 		},
 	}
@@ -147,20 +148,7 @@ func (c *deployCase) approval(t *testing.T) map[string]any {
 	}
 }
 
-func (c *deployCase) document(t *testing.T, body []byte) []byte {
-	t.Helper()
-	signed := map[string]any{"grant": c.approval(t), "document": b64.EncodeToString(body), "signature": p1363(t, c.signer, body)}
-	if c.extra {
-		signed["extra"] = true
-	}
-	raw, err := json.Marshal(signed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw
-}
-
-func (c *deployCase) request(t *testing.T) reporter.ActionRequest {
+func (c *deployCase) request(t *testing.T) reporter.Command {
 	t.Helper()
 	commandBytes, err := json.Marshal(c.command)
 	if err != nil {
@@ -178,7 +166,7 @@ func (c *deployCase) request(t *testing.T) reporter.ActionRequest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return reporter.ActionRequest{ID: testID, Kind: "compose", Name: "listmonk", Action: "deploy", ExpiresAt: testNow.Add(10 * time.Minute).Format(time.RFC3339Nano), Signed: raw}
+	return reporter.Command{Type: "command", ID: testID, Kind: "host", Name: "server-1", Action: "restart", Signed: string(raw)}
 }
 
 func (c *deployCase) verify(t *testing.T, now time.Time) error {
@@ -194,10 +182,10 @@ func refused(t *testing.T, err error, reason string) {
 	}
 }
 
-func TestAValidDeployCommandVerifies(t *testing.T) {
+func TestAValidCommandVerifies(t *testing.T) {
 	c := newDeployCase(t, algES256)
 	command, err := VerifyCommand(c.trust, c.request(t), testNow)
-	if err != nil || command.Name != "listmonk" || command.Action != "deploy" {
+	if err != nil || command.Name != "server-1" || command.Action != "restart" {
 		t.Fatalf("command %+v err %v", command, err)
 	}
 }
@@ -224,6 +212,13 @@ func TestAMissingUserPresenceIsRefused(t *testing.T) {
 	c := newDeployCase(t, algES256)
 	c.assertion.flags = flagVerified
 	refused(t, c.verify(t, testNow), "was not touched")
+}
+
+func TestATouchOnlyGrantIsRefused(t *testing.T) {
+	c := newDeployCase(t, algES256)
+	c.trust.RequireUV = false
+	c.assertion.flags = flagPresent
+	refused(t, c.verify(t, testNow), "was opened without a fingerprint, face or PIN")
 }
 
 func TestARegistrationInsteadOfAnAssertionIsRefused(t *testing.T) {
@@ -272,6 +267,12 @@ func TestAGrantForAnotherRPIDIsRefused(t *testing.T) {
 	refused(t, c.verify(t, testNow), "another rp id")
 }
 
+func TestAGrantOfAnotherVersionIsRefused(t *testing.T) {
+	c := newDeployCase(t, algES256)
+	c.grant["v"] = 2
+	refused(t, c.verify(t, testNow), "grant is malformed")
+}
+
 func TestACommandSignedByAnotherKeyIsRefused(t *testing.T) {
 	c := newDeployCase(t, algES256)
 	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -288,10 +289,26 @@ func TestACommandForAnotherNodeIsRefused(t *testing.T) {
 	refused(t, c.verify(t, testNow), "another server")
 }
 
-func TestACommandForAnotherActionIsRefused(t *testing.T) {
+func TestACommandOfAnotherVersionIsRefused(t *testing.T) {
 	c := newDeployCase(t, algES256)
-	c.command.Action = "rollback"
-	refused(t, c.verify(t, testNow), "does not match the request")
+	c.command.V = 2
+	refused(t, c.verify(t, testNow), "command is malformed")
+}
+
+func TestACommandThatDoesNotMatchTheMessageIsRefused(t *testing.T) {
+	for field, change := range map[string]func(*Command){
+		"id":     func(command *Command) { command.ID = "44444444-4444-4444-8444-444444444444" },
+		"kind":   func(command *Command) { command.Kind = "agent" },
+		"name":   func(command *Command) { command.Name = "server-2" },
+		"action": func(command *Command) { command.Action = "remove" },
+	} {
+		c := newDeployCase(t, algES256)
+		change(&c.command)
+		err := c.verify(t, testNow)
+		if err == nil || !strings.Contains(err.Error(), "does not match the request") {
+			t.Fatalf("%s: got %v", field, err)
+		}
+	}
 }
 
 func TestACommandIssuedAfterTheSessionIsRefused(t *testing.T) {
@@ -326,49 +343,183 @@ func TestUnknownSignatureFieldsAreRefused(t *testing.T) {
 	refused(t, c.verify(t, testNow), "malformed")
 }
 
-func TestAnUnsignedRequestIsRefused(t *testing.T) {
+func TestAnUnsignedCommandIsRefused(t *testing.T) {
 	c := newDeployCase(t, algES256)
 	request := c.request(t)
-	request.Signed = nil
+	request.Signed = ""
 	_, err := VerifyCommand(c.trust, request, testNow)
 	refused(t, err, "not signed")
 }
 
-func TestAPasskeyWithoutAccessToThisServerIsRefused(t *testing.T) {
+func TestAPasskeyOutsideAccessCannotCommand(t *testing.T) {
 	c := newDeployCase(t, algES256)
 	c.trust.Access = nil
 	refused(t, c.verify(t, testNow), "no access to this server")
 }
 
-func TestANetworkDocumentStillVerifiesDaysAfterItsSession(t *testing.T) {
+func TestACorePasskeyWithoutAccessCannotCommand(t *testing.T) {
 	c := newDeployCase(t, algES256)
-	body := []byte(`{"v":1,"version":4}`)
-	document, err := VerifyDocument(c.trust, c.document(t, body), testNow.Add(72*time.Hour))
-	if err != nil || string(document) != string(body) {
+	other, _ := newPasskey(t, "cred-2", algES256)
+	c.trust.Keys = append(c.trust.Keys, other)
+	c.trust.Core = append(c.trust.Core, "cred-2")
+	c.trust.Access = []string{"cred-2"}
+	refused(t, c.verify(t, testNow), "no access to this server")
+}
+
+var testDocument = []byte(`{"v":1,"version":4,"range":"10.88.0.0/24","allow":[{"from":{"group":"laptops"},"to":{"group":"servers"},"ports":"all"}]}`)
+
+func (c *deployCase) signedDocument(t *testing.T, document []byte) map[string]any {
+	t.Helper()
+	return map[string]any{
+		"grant":     c.approval(t),
+		"document":  b64.EncodeToString(document),
+		"signature": p1363(t, c.signer, append([]byte(documentTag), document...)),
+	}
+}
+
+func marshalled(t *testing.T, value any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func (c *deployCase) verifyDocument(t *testing.T, now time.Time) ([]byte, error) {
+	t.Helper()
+	return VerifyDocument(c.trust, marshalled(t, c.signedDocument(t, testDocument)), now)
+}
+
+func TestAValidDocumentVerifies(t *testing.T) {
+	c := newDeployCase(t, algES256)
+	document, err := c.verifyDocument(t, testNow)
+	if err != nil || !bytes.Equal(document, testDocument) {
 		t.Fatalf("document %s err %v", document, err)
 	}
 }
 
-func TestANetworkDocumentIsCheckedLikeACommand(t *testing.T) {
-	body := []byte(`{"v":1,"version":4}`)
+func TestAnRS256PasskeyVerifiesADocument(t *testing.T) {
+	if _, err := newDeployCase(t, algRS256).verifyDocument(t, testNow); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestADocumentFromAPasskeyOutsideAccessIsRefused(t *testing.T) {
+	c := newDeployCase(t, algES256)
+	c.trust.Access = nil
+	_, err := c.verifyDocument(t, testNow)
+	refused(t, err, "no access to this server")
+}
+
+func TestADocumentFromAnUntrustedPasskeyIsRefused(t *testing.T) {
+	c := newDeployCase(t, algES256)
+	_, stranger := newPasskey(t, "cred-2", algES256)
+	c.passkey = stranger
+	c.credentialID = "cred-2"
+	_, err := c.verifyDocument(t, testNow)
+	refused(t, err, "passkey is not trusted")
+}
+
+func TestADocumentWithoutUVIsRefused(t *testing.T) {
+	c := newDeployCase(t, algES256)
+	c.assertion.flags = flagPresent
+	_, err := c.verifyDocument(t, testNow)
+	refused(t, err, "was opened without a fingerprint, face or PIN")
+}
+
+func TestADocumentWithABadGrantIsRefused(t *testing.T) {
+	for reason, change := range map[string]func(*deployCase){
+		"longer than 15 minutes": func(c *deployCase) { c.grant["expiresAt"] = testNow.Add(15 * time.Minute).Format(time.RFC3339Nano) },
+		"from the future": func(c *deployCase) {
+			c.grant["issuedAt"] = testNow.Add(5 * time.Minute).Format(time.RFC3339Nano)
+			c.grant["expiresAt"] = testNow.Add(10 * time.Minute).Format(time.RFC3339Nano)
+		},
+		"another rp id":      func(c *deployCase) { c.grant["rpId"] = "evil.example" },
+		"grant is malformed": func(c *deployCase) { c.grant["v"] = 2 },
+	} {
+		c := newDeployCase(t, algES256)
+		change(c)
+		_, err := c.verifyDocument(t, testNow)
+		refused(t, err, reason)
+	}
+}
+
+func TestADocumentSignedByAnotherKeyIsRefused(t *testing.T) {
+	c := newDeployCase(t, algES256)
 	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cases := map[string]func(*deployCase){
-		"signature is invalid":     func(c *deployCase) { c.signer = other },
-		"no access to this server": func(c *deployCase) { c.trust.Access = nil },
-		"passkey is not trusted":   func(c *deployCase) { c.trust.Core = nil },
-		"was opened without":       func(c *deployCase) { c.assertion.flags = flagPresent },
-		"longer than 15 minutes":   func(c *deployCase) { c.grant["expiresAt"] = testNow.Add(time.Hour).Format(time.RFC3339Nano) },
-		"malformed":                func(c *deployCase) { c.extra = true },
+	c.signer = other
+	_, err = c.verifyDocument(t, testNow)
+	refused(t, err, "document signature is invalid")
+}
+
+func TestAChangedByteInTheDocumentIsRefused(t *testing.T) {
+	c := newDeployCase(t, algES256)
+	signed := c.signedDocument(t, testDocument)
+	signed["document"] = b64.EncodeToString(bytes.Replace(testDocument, []byte(`"version":4`), []byte(`"version":5`), 1))
+	_, err := VerifyDocument(c.trust, marshalled(t, signed), testNow)
+	refused(t, err, "document signature is invalid")
+}
+
+func TestARuleAddedAfterSigningIsRefused(t *testing.T) {
+	c := newDeployCase(t, algES256)
+	signed := c.signedDocument(t, testDocument)
+	var document map[string]any
+	if err := json.Unmarshal(testDocument, &document); err != nil {
+		t.Fatal(err)
 	}
-	for reason, change := range cases {
-		c := newDeployCase(t, algES256)
-		change(c)
-		_, err := VerifyDocument(c.trust, c.document(t, body), testNow)
-		refused(t, err, reason)
+	document["allow"] = append(document["allow"].([]any), map[string]any{
+		"from": map[string]any{"group": "servers"}, "to": map[string]any{"group": "servers"}, "ports": "all",
+	})
+	signed["document"] = b64.EncodeToString(marshalled(t, document))
+	_, err := VerifyDocument(c.trust, marshalled(t, signed), testNow)
+	refused(t, err, "document signature is invalid")
+}
+
+func TestACommandRewrappedAsADocumentIsRefused(t *testing.T) {
+	c := newDeployCase(t, algES256)
+	var command SignedCommand
+	if err := json.Unmarshal([]byte(c.request(t).Signed), &command); err != nil {
+		t.Fatal(err)
 	}
-	_, err = VerifyDocument(newDeployCase(t, algES256).trust, nil, testNow)
-	refused(t, err, "not signed")
+	rewrapped := map[string]any{"grant": command.Grant, "document": command.Command, "signature": command.Signature}
+	_, err := VerifyDocument(c.trust, marshalled(t, rewrapped), testNow)
+	refused(t, err, "document signature is invalid")
+}
+
+func TestUnknownFieldsInASignedDocumentAreRefused(t *testing.T) {
+	c := newDeployCase(t, algES256)
+	signed := c.signedDocument(t, testDocument)
+	signed["extra"] = true
+	_, err := VerifyDocument(c.trust, marshalled(t, signed), testNow)
+	refused(t, err, "malformed")
+}
+
+func TestAMissingDocumentIsRefused(t *testing.T) {
+	c := newDeployCase(t, algES256)
+	_, err := VerifyDocument(c.trust, nil, testNow)
+	refused(t, err, "malformed")
+	signed := c.signedDocument(t, testDocument)
+	signed["document"] = ""
+	_, err = VerifyDocument(c.trust, marshalled(t, signed), testNow)
+	refused(t, err, "document is not base64url")
+}
+
+func TestCommandsStillVerifyAfterTheSplit(t *testing.T) {
+	c := newDeployCase(t, algES256)
+	command, err := VerifyCommand(c.trust, c.request(t), testNow)
+	if err != nil || command.Action != "restart" {
+		t.Fatalf("command %+v err %v", command, err)
+	}
+	if _, err := c.verifyDocument(t, testNow); err != nil {
+		t.Fatal(err)
+	}
+	asCommand := reporter.Command{Type: "command", ID: testID, Kind: "host", Name: "server-1", Action: "restart", Signed: string(marshalled(t, c.signedDocument(t, testDocument)))}
+	_, err = VerifyCommand(c.trust, asCommand, testNow)
+	refused(t, err, "malformed")
+	_, err = VerifyDocument(c.trust, []byte(c.request(t).Signed), testNow)
+	refused(t, err, "malformed")
 }

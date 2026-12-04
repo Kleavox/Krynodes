@@ -1,97 +1,114 @@
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { toast } from "sonner";
 
-import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Busy } from "@/components/busy";
 import { RowMenu } from "@/components/row-menu";
-import { useDeleteCheck, useUpdateCheck } from "@/lib/api";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { checksApi, useRefreshStacks } from "@/lib/api";
 import { errorMessage } from "@/lib/http";
-import type { CheckRecord, NodeRecord } from "@/types";
+import type { CheckView } from "@/types";
 
-import { AutoRestartDialog } from "./auto-restart-dialog";
-import { CheckDialog } from "./check-dialog";
-import { StatusPageDialog } from "./status-page-dialog";
+import { CheckTextDialog } from "./check-dialog";
 
-type Open = "edit" | "status" | "remove" | "auto" | null;
-
-export function CheckMenu({
+function DeleteCheck({
   check,
-  nodes,
-  restart,
+  onClose,
 }: {
-  check: CheckRecord;
-  nodes: NodeRecord[];
-  restart?: () => void;
+  check: CheckView;
+  onClose: () => void;
 }) {
-  const [open, setOpen] = useState<Open>(null);
-  const update = useUpdateCheck();
-  const remove = useDeleteCheck();
-  const paused = !check.enabled;
+  const refresh = useRefreshStacks();
+  const drop = useMutation({
+    mutationFn: () => checksApi.remove(check.id),
+    onSuccess: () => {
+      refresh();
+      onClose();
+    },
+  });
+  return (
+    <AlertDialog open onOpenChange={(open) => !open && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete {check.name}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            The check and its history are deleted. The container keeps running.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {drop.error && (
+          <p role="alert" className="text-sm text-destructive">
+            {errorMessage(drop.error)}
+          </p>
+        )}
+        <AlertDialogFooter>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant="destructive"
+            disabled={drop.isPending}
+            onClick={() => drop.mutate()}
+          >
+            {drop.isPending ? <Busy>Deleting</Busy> : "Delete"}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
 
-  const togglePause = () =>
-    update.mutate(
-      { id: check.id, enabled: paused },
-      {
-        onSuccess: () =>
-          toast.success(
-            paused
-              ? `${check.name} runs again from its next report.`
-              : `${check.name} is paused. Any open incident is closed.`,
-          ),
-        onError: (error) => toast.error(errorMessage(error)),
-      },
-    );
-
+export function CheckMenu({ check }: { check: CheckView }) {
+  const [open, setOpen] = useState<"name" | "note" | "delete" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const refresh = useRefreshStacks();
+  const flip = useMutation({
+    mutationFn: () => checksApi.change(check.id, { public: !check.public }),
+    onSuccess: () => {
+      setError(null);
+      refresh();
+    },
+    onError: (failed) => setError(errorMessage(failed)),
+  });
+  const close = () => setOpen(null);
   return (
     <>
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
       <RowMenu
-        label={`${check.name} actions`}
+        label={`Actions for ${check.name}`}
         items={[
-          { label: "Edit", onSelect: () => setOpen("edit") },
-          { label: paused ? "Resume" : "Pause", onSelect: togglePause },
-          ...(restart ? [{ label: "Restart Service", onSelect: restart }] : []),
-          ...(check.kind === "SERVICE"
-            ? [
-                {
-                  label: "Restart Automatically",
-                  onSelect: () => setOpen("auto"),
-                },
-              ]
-            : []),
-          { label: "Status Page", onSelect: () => setOpen("status") },
+          { label: "Rename", onSelect: () => setOpen("name") },
           {
-            label: "Remove",
+            label: check.public ? "Make Private" : "Make Public",
+            onSelect: flip.isPending ? undefined : () => flip.mutate(),
+          },
+          { label: "Edit Note", onSelect: () => setOpen("note") },
+          {
+            label: "Delete",
             destructive: true,
-            onSelect: () => setOpen("remove"),
+            onSelect: () => setOpen("delete"),
           },
         ]}
       />
-      <CheckDialog
-        open={open === "edit"}
-        onOpenChange={(next) => setOpen(next ? "edit" : null)}
-        check={check}
-        nodes={nodes}
-      />
-      <AutoRestartDialog
-        check={check}
-        node={nodes.find((node) => node.id === check.node_id)}
-        open={open === "auto"}
-        onOpenChange={(next) => setOpen(next ? "auto" : null)}
-      />
-      <StatusPageDialog
-        check={check}
-        open={open === "status"}
-        onOpenChange={(next) => setOpen(next ? "status" : null)}
-      />
-      <ConfirmDialog
-        open={open === "remove"}
-        onOpenChange={(next) => setOpen(next ? "remove" : null)}
-        title={`Remove ${check.name}?`}
-        description="Its results and incidents are deleted with it. To stop it for a while instead, pause it."
-        confirmLabel="Remove Check"
-        guarded
-        mutation={remove}
-        variables={check.id}
-      />
+      {(open === "name" || open === "note") && (
+        <CheckTextDialog
+          id={check.id}
+          field={open}
+          value={(open === "name" ? check.name : check.note) ?? ""}
+          onClose={close}
+        />
+      )}
+      {open === "delete" && <DeleteCheck check={check} onClose={close} />}
     </>
   );
 }

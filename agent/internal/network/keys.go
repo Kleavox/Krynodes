@@ -22,7 +22,7 @@ type Keys struct {
 func Load(dir string, create bool) (Keys, error) {
 	private, err := readKey(dir, "key")
 	if errors.Is(err, os.ErrNotExist) && create {
-		return newKeys(dir, true)
+		return newKeys(dir)
 	}
 	if err != nil {
 		return Keys{}, err
@@ -34,8 +34,26 @@ func Load(dir string, create bool) (Keys, error) {
 	return KeysOf(private, seed)
 }
 
-func Rekey(dir string) (Keys, error) {
-	return newKeys(dir, false)
+func Next(dir string) (Keys, error) {
+	keys, err := Load(dir, false)
+	if err != nil {
+		return Keys{}, err
+	}
+	private, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		return Keys{}, err
+	}
+	keys.Private = base64.StdEncoding.EncodeToString(private.Bytes())
+	keys.Public = base64.StdEncoding.EncodeToString(private.PublicKey().Bytes())
+	return keys, nil
+}
+
+func (k Keys) Keep(dir string) error {
+	raw, err := base64.StdEncoding.DecodeString(k.Private)
+	if err != nil {
+		return err
+	}
+	return writeKey(dir, "key", raw)
 }
 
 func Forget(dir string) error {
@@ -59,7 +77,7 @@ func announcement(node, key string) []byte {
 	return fmt.Appendf(nil, "krynodes-network-key\n%s\n%s", node, key)
 }
 
-func newKeys(dir string, signer bool) (Keys, error) {
+func newKeys(dir string) (Keys, error) {
 	private, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
 		return Keys{}, err
@@ -67,14 +85,12 @@ func newKeys(dir string, signer bool) (Keys, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return Keys{}, err
 	}
-	if signer {
-		_, seed, err := ed25519.GenerateKey(rand.Reader)
-		if err != nil {
-			return Keys{}, err
-		}
-		if err := writeKey(dir, "signer", seed.Seed()); err != nil {
-			return Keys{}, err
-		}
+	_, seed, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return Keys{}, err
+	}
+	if err := writeKey(dir, "signer", seed.Seed()); err != nil {
+		return Keys{}, err
 	}
 	if err := writeKey(dir, "key", private.Bytes()); err != nil {
 		return Keys{}, err

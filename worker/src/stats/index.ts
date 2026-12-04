@@ -115,6 +115,11 @@ export async function serveStats(
   const headers = new Headers(response.headers);
   headers.delete("Content-Length");
   headers.set("Cache-Control", "no-cache");
+  const etag = `"${response.headers.get("X-Version")}-${renderedAt}-${round}"`;
+  headers.set("ETag", etag);
+  if (request.headers.get("If-None-Match")?.replace(/^W\//u, "") === etag) {
+    return new Response(null, { status: 304, headers });
+  }
   const body =
     request.method === "HEAD"
       ? null

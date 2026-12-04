@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
 	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 )
 
 const (
@@ -21,14 +24,18 @@ const (
 	Keepalive      = 25
 	AnswerSeconds  = 180
 	maxMembers     = 32
+	maxHints       = 32
 	laptopKind     = "laptop"
 )
 
 var (
-	pool     = netip.MustParsePrefix("10.88.0.0/16")
-	nodeID   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	blob     = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	ErrLeave = errors.New("this server is no longer in the private network")
+	pool        = netip.MustParsePrefix("10.88.0.0/16")
+	tunnel6     = netip.MustParsePrefix(pool6)
+	thisNetwork = netip.MustParsePrefix("0.0.0.0/8")
+	nodeID      = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	blob        = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	sealKey     = regexp.MustCompile(`^[A-Za-z0-9_-]{87}$`)
+	ErrLeave    = errors.New("this server is no longer in the private network")
 )
 
 type Member struct {
@@ -37,6 +44,7 @@ type Member struct {
 	Address  string            `json:"address"`
 	Key      string            `json:"key"`
 	Signer   string            `json:"signer"`
+	SealKey  string            `json:"sealKey"`
 	Port     int               `json:"port"`
 	MTU      *int              `json:"mtu"`
 	Endpoint *string           `json:"endpoint"`
@@ -78,9 +86,62 @@ func (m Member) MarshalJSON() ([]byte, error) {
 	}{plain(m), relay})
 }
 
-type Knocks struct {
-	Scan int  `json:"scan"`
-	Stop bool `json:"stop"`
+type Side struct {
+	Node  string `json:"node,omitempty"`
+	Group string `json:"group,omitempty"`
+}
+
+func (s *Side) UnmarshalJSON(raw []byte) error {
+	var fields map[string]*string
+	if err := json.Unmarshal(raw, &fields); err != nil || len(fields) != 1 {
+		return errors.New("a rule's side is one member or one group")
+	}
+	node, isNode := fields["node"]
+	group, isGroup := fields["group"]
+	switch {
+	case isNode && node != nil && *node != "":
+		*s = Side{Node: *node}
+	case isGroup && group != nil && *group != "":
+		*s = Side{Group: *group}
+	default:
+		return errors.New("a rule's side is one member or one group")
+	}
+	return nil
+}
+
+type Ports struct {
+	All  bool
+	List []string
+}
+
+func (p *Ports) UnmarshalJSON(raw []byte) error {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		if text != "all" {
+			return errors.New(`ports are "all" or a list`)
+		}
+		*p = Ports{All: true}
+		return nil
+	}
+	var list []string
+	if err := json.Unmarshal(raw, &list); err != nil || list == nil {
+		return errors.New(`ports are "all" or a list`)
+	}
+	*p = Ports{List: list}
+	return nil
+}
+
+func (p Ports) MarshalJSON() ([]byte, error) {
+	if p.All {
+		return []byte(`"all"`), nil
+	}
+	return json.Marshal(p.List)
+}
+
+type Rule struct {
+	From  Side  `json:"from"`
+	To    Side  `json:"to"`
+	Ports Ports `json:"ports"`
 }
 
 type Document struct {
@@ -91,10 +152,10 @@ type Document struct {
 	MTU     int      `json:"mtu"`
 	Deleted bool     `json:"deleted,omitempty"`
 	Parent  string   `json:"parent,omitempty"`
-	Knocks  *Knocks  `json:"knocks,omitempty"`
 	DNS     []string `json:"dns,omitempty"`
 	Members []Member `json:"members"`
 	Blocked []string `json:"blocked"`
+	Allow   []Rule   `json:"allow"`
 }
 
 type Applied struct {
@@ -103,10 +164,16 @@ type Applied struct {
 	Hash    string   `json:"hash,omitempty"`
 }
 
+const (
+	maxRules     = 64
+	maxRulePorts = 8
+	laptopsGroup = "laptops"
+	serversGroup = "servers"
+)
+
 var (
-	defaultKnocks = Knocks{Scan: 10, Stop: true}
-	scans         = []int{5, 10, 20}
-	hash          = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+	hash     = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+	portSpan = regexp.MustCompile(`^(\d{1,5})(-(\d{1,5}))?/(tcp|udp)$`)
 )
 
 func BodyHash(body []byte) string {
@@ -114,16 +181,109 @@ func BodyHash(body []byte) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-func Effective(document Document, tightened *Knocks) Knocks {
-	knocks := defaultKnocks
-	if document.Knocks != nil {
-		knocks = *document.Knocks
+func Fingerprint(key, signer, sealKey string) string {
+	sum := sha256.Sum256([]byte("krynodes-join-v1\n" + key + "\n" + signer + "\n" + sealKey))
+	digits := strings.ToUpper(hex.EncodeToString(sum[:8]))
+	return digits[0:4] + "-" + digits[4:8] + "-" + digits[8:12] + "-" + digits[12:16]
+}
+
+type span struct {
+	first, last int
+	protocol    string
+}
+
+func parseSpan(text string) (span, bool) {
+	found := portSpan.FindStringSubmatch(text)
+	if found == nil {
+		return span{}, false
 	}
-	if tightened != nil {
-		knocks.Scan = min(knocks.Scan, tightened.Scan)
-		knocks.Stop = knocks.Stop || tightened.Stop
+	first, _ := strconv.Atoi(found[1])
+	last := first
+	if found[3] != "" {
+		last, _ = strconv.Atoi(found[3])
 	}
-	return knocks
+	spelled := strconv.Itoa(first) == found[1] && (found[3] == "" || strconv.Itoa(last) == found[3])
+	inside := first >= 1 && last <= 65535 && (found[3] == "" || first < last)
+	return span{first, last, found[4]}, spelled && inside
+}
+
+func validPorts(ports Ports) bool {
+	if ports.All {
+		return ports.List == nil
+	}
+	if len(ports.List) < 1 || len(ports.List) > maxRulePorts {
+		return false
+	}
+	var spans []span
+	for _, text := range ports.List {
+		next, ok := parseSpan(text)
+		if !ok {
+			return false
+		}
+		for _, other := range spans {
+			if other.protocol == next.protocol && other.first <= next.last && next.first <= other.last {
+				return false
+			}
+		}
+		spans = append(spans, next)
+	}
+	return true
+}
+
+func sideKey(side Side) string {
+	if side.Node != "" {
+		return "node:" + side.Node
+	}
+	return "group:" + side.Group
+}
+
+func ruleKey(rule Rule) string {
+	ports := "all"
+	if !rule.Ports.All {
+		ports = strings.Join(slices.Sorted(slices.Values(rule.Ports.List)), ",")
+	}
+	return sideKey(rule.From) + " " + sideKey(rule.To) + " " + ports
+}
+
+func validRules(rules []Rule, members []Member) error {
+	if rules == nil {
+		return errors.New("the network document has no connection rules")
+	}
+	if len(rules) > maxRules {
+		return fmt.Errorf("the network document has more than %d connection rules", maxRules)
+	}
+	byNode := map[string]Member{}
+	for _, member := range members {
+		byNode[member.Node] = member
+	}
+	seen := map[string]bool{}
+	for _, rule := range rules {
+		from, to := rule.From, rule.To
+		if (from.Node == "") == (from.Group == "") || (from.Group != "" && from.Group != laptopsGroup && from.Group != serversGroup) {
+			return errors.New("a connection rule's source is not one member or group")
+		}
+		if (to.Node == "") == (to.Group == "") || (to.Group != "" && to.Group != serversGroup) {
+			return errors.New("a connection rule's target is not one server or all servers")
+		}
+		if _, ok := byNode[from.Node]; from.Node != "" && !ok {
+			return errors.New("a connection rule names a source that is not a member")
+		}
+		if target, ok := byNode[to.Node]; to.Node != "" && (!ok || target.IsLaptop()) {
+			return errors.New("a connection rule names a target that is not a server of the network")
+		}
+		if from.Node != "" && from.Node == to.Node {
+			return errors.New("a connection rule goes from a member to itself")
+		}
+		if !validPorts(rule.Ports) {
+			return errors.New("a connection rule's ports are not all or one to eight distinct ports")
+		}
+		key := ruleKey(rule)
+		if seen[key] {
+			return errors.New("a connection rule is listed twice")
+		}
+		seen[key] = true
+	}
+	return nil
 }
 
 func validKey(value string) bool {
@@ -238,6 +398,85 @@ func DefaultMeeting(document Document) string {
 	return found
 }
 
+type Path struct {
+	Node     string
+	Endpoint string
+}
+
+type Carry struct {
+	Port int    `json:"port"`
+	A    string `json:"a"`
+	B    string `json:"b"`
+}
+
+func UsableEndpoint(text string) (netip.AddrPort, bool) {
+	endpoint, err := netip.ParseAddrPort(text)
+	if err != nil {
+		return netip.AddrPort{}, false
+	}
+	address := endpoint.Addr().Unmap()
+	if endpoint.Port() == 0 || address.Zone() != "" || !address.IsGlobalUnicast() || pool.Contains(address) || tunnel6.Contains(address) || thisNetwork.Contains(address) {
+		return netip.AddrPort{}, false
+	}
+	return netip.AddrPortFrom(address, endpoint.Port()), true
+}
+
+func CheckPaths(document Document, self string, paths []Path) map[string]string {
+	kept := map[string]string{}
+	me, ok := memberOf(document, self)
+	if !ok {
+		return kept
+	}
+	for _, path := range paths {
+		peer, ok := memberOf(document, path.Node)
+		if _, taken := kept[path.Node]; taken || !ok || peer.Node == self || peer.Cut || !Links(me, peer) {
+			continue
+		}
+		if endpoint, usable := UsableEndpoint(path.Endpoint); usable && len(kept) < maxHints {
+			kept[path.Node] = endpoint.String()
+		}
+	}
+	return kept
+}
+
+func PathList(paths map[string]string) []Path {
+	var list []Path
+	for node, endpoint := range paths {
+		list = append(list, Path{Node: node, Endpoint: endpoint})
+	}
+	return list
+}
+
+func SignedRelayPorts(document Document) map[int]bool {
+	ports := map[int]bool{}
+	for _, member := range document.Members {
+		for _, port := range member.Relay {
+			ports[port] = true
+		}
+	}
+	return ports
+}
+
+func CheckCarries(document Document, self string, carries []Carry) []Carry {
+	me, ok := memberOf(document, self)
+	if !ok || !MeetingPoint(me) {
+		return nil
+	}
+	signed := SignedRelayPorts(document)
+	var kept []Carry
+	for _, carry := range carries {
+		a, hasA := memberOf(document, carry.A)
+		b, hasB := memberOf(document, carry.B)
+		inside := carry.Port >= FirstRelayPort && carry.Port <= LastRelayPort && !signed[carry.Port]
+		between := hasA && hasB && a.Node != b.Node && !a.Cut && !b.Cut && a.Node != self && b.Node != self && Links(a, b)
+		if inside && between && !slices.ContainsFunc(kept, func(other Carry) bool { return other.Port == carry.Port }) {
+			kept = append(kept, carry)
+		}
+	}
+	slices.SortFunc(kept, func(x, y Carry) int { return x.Port - y.Port })
+	return kept[:min(len(kept), maxHints)]
+}
+
 func validIPv4(text string) bool {
 	address, err := netip.ParseAddr(text)
 	return err == nil && address.Is4() && address.String() == text
@@ -257,7 +496,7 @@ func Parse(raw []byte) (Document, error) {
 	if !validPort(document.Port) || !validMTU(document.MTU) || len(document.Members) > maxMembers || len(document.Blocked) > 1000 {
 		return Document{}, errors.New("the network document is out of bounds")
 	}
-	if (document.Parent != "" && !hash.MatchString(document.Parent)) || (document.Knocks != nil && !slices.Contains(scans, document.Knocks.Scan)) {
+	if document.Parent != "" && !hash.MatchString(document.Parent) {
 		return Document{}, errors.New("the network document is malformed")
 	}
 	if document.DNS != nil && (len(document.DNS) < 1 || len(document.DNS) > 2 || slices.ContainsFunc(document.DNS, func(text string) bool { return !validIPv4(text) })) {
@@ -287,6 +526,9 @@ func Parse(raw []byte) (Document, error) {
 		}
 		if !validKey(member.Key) || !validKey(member.Signer) {
 			return Document{}, fmt.Errorf("%s's keys are not 32 bytes", member.Name)
+		}
+		if !sealKey.MatchString(member.SealKey) {
+			return Document{}, fmt.Errorf("%s's seal key is not one", member.Name)
 		}
 		if !validPort(member.Port) || (member.MTU != nil && !validMTU(*member.MTU)) {
 			return Document{}, fmt.Errorf("%s's port or MTU is out of bounds", member.Name)
@@ -345,6 +587,9 @@ func Parse(raw []byte) (Document, error) {
 			}
 			ports[port] = true
 		}
+	}
+	if err := validRules(document.Allow, document.Members); err != nil {
+		return Document{}, err
 	}
 	return document, nil
 }

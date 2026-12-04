@@ -145,6 +145,7 @@ jobs:
       ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
       ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
       ACCESS_AUD: ${{ vars.ACCESS_AUD }}
+      CF_ZONE: ${{ vars.CF_ZONE }}
       AGENT_HOST: kry.deau.workers.dev
     steps:
       - name: Check the production settings
@@ -190,7 +191,10 @@ jobs:
         run: |
           secrets="$RUNNER_TEMP/kry-secrets.json"
           node -e 'const env = process.env; require("fs").writeFileSync(process.argv[1], JSON.stringify({ ALERT_EMAIL: env.ALERT_EMAIL, ...(env.CF_ANALYTICS_TOKEN ? { CF_ANALYTICS_TOKEN: env.CF_ANALYTICS_TOKEN } : {}) }))' "$secrets"
+          zone=()
+          if [ -n "$CF_ZONE" ]; then zone=(--var "CF_ZONE:${CF_ZONE}"); fi
           pnpm exec wrangler deploy --config worker/wrangler.jsonc --env production \
+            "${zone[@]}" \
             --var "ACCESS_TEAM_DOMAIN:${ACCESS_TEAM_DOMAIN}" \
             --var "ACCESS_AUD:${ACCESS_AUD}" \
             --var "CF_ACCOUNT_ID:${CLOUDFLARE_ACCOUNT_ID}" \

@@ -11,12 +11,17 @@ func ValidRange(text string) bool {
 	return err == nil && network.Bits() == 24 && network.Masked() == network && pool.Contains(network.Addr())
 }
 
-func PrepareArgs(args map[string]string) (string, int, error) {
+func PrepareArgs(args map[string]string) (string, int, string, error) {
 	port, err := strconv.Atoi(args["port"])
-	if len(args) != 2 || !ValidRange(args["range"]) || err != nil || !validPort(port) {
-		return "", 0, errors.New("prepare takes a /24 of 10.88.0.0/16 and a port of 51820 to 51919")
+	parent, named := args["parent"]
+	fields := 2
+	if named {
+		fields = 3
 	}
-	return args["range"], port, nil
+	if len(args) != fields || (named && !hash.MatchString(parent)) || !ValidRange(args["range"]) || err != nil || !validPort(port) {
+		return "", 0, "", errors.New("prepare takes a /24 of 10.88.0.0/16, a port of 51820 to 51919 and the hash of the document the network builds on, if any")
+	}
+	return args["range"], port, parent, nil
 }
 
 func LinkTestArgs(args map[string]string) (string, string, int, error) {

@@ -1,980 +1,981 @@
-import { links, NETWORK, type AgentActionsRequest } from "@krynodes/protocol";
-import { describe, expect, it } from "vitest";
+import { documentHash } from "@krynodes/protocol";
+import { beforeAll, describe, expect, it } from "vitest";
 
-import { receiveReport } from "../actions/report";
-import type { AgentNode } from "../agent/ingest";
-import { app } from "../app";
-import type { Env } from "../env";
-import { sha256 } from "../lib/crypto";
-import { quarantine } from "../quarantine/quarantine";
-import { fingerprint } from "../lib/webauthn";
-import { signedBy, testPasskey, type TestPasskey } from "../test/passkeys";
-import { OWNER, seedNode } from "../test/seed";
-import { createTestDb } from "../test/sqlite-d1";
+import { addNode, ORIGIN, testEnv } from "../test/env";
+import { signDocument, testPasskey, type TestPasskey } from "../test/passkeys";
 
-const A = "11111111-1111-4111-8111-111111111111";
-const B = "22222222-2222-4222-8222-222222222222";
-const C = "33333333-3333-4333-8333-333333333333";
-const D = "66666666-6666-4666-8666-666666666666";
-const OLD = "44444444-4444-4444-8444-444444444444";
-const FOREIGN = "55555555-5555-4555-8555-555555555555";
-const NOW = Date.parse("2026-10-26T09:00:00.000Z");
+const S1 = "11111111-1111-4111-8111-111111111111";
+const S2 = "22222222-2222-4222-8222-222222222222";
+const S3 = "44444444-4444-4444-8444-444444444444";
+const L1 = "33333333-3333-4333-8333-333333333333";
+const RANGE = "10.88.37.0/24";
+const AT = "2026-11-22T00:00:00.000Z";
 
-const NAMES: Record<string, string> = {
-  [A]: "vps-1",
-  [B]: "vps-2",
-  [C]: "vps-3",
-  [D]: "vps-4",
-  [OLD]: "old",
-  [FOREIGN]: "theirs",
+const encoder = new TextEncoder();
+const wgKey = (n: number) => Buffer.alloc(32, n).toString("base64");
+const sealKey = (n: number) => Buffer.alloc(65, n).toString("base64url");
+const SEALED = "c2VhbGVkLXByZXNoYXJlZA";
+
+const NUMBER: Record<string, number> = { [S1]: 1, [S2]: 2, [S3]: 3, [L1]: 4 };
+const NAME: Record<string, string> = {
+  [S1]: "server-1",
+  [S2]: "server-2",
+  [S3]: "server-3",
+  [L1]: "laptop-1",
 };
 
-const key = (n: number) => Buffer.alloc(32, n).toString("base64");
-const b64 = (value: unknown) =>
-  Buffer.from(JSON.stringify(value)).toString("base64url");
+let passkey: TestPasskey;
+let session: CryptoKeyPair;
 
-const grant = {
-  grant: "Z3JhbnQ",
-  credentialId: "ZGV2aWNlLTE",
-  authenticatorData: Buffer.from(
-    Uint8Array.from({ length: 37 }, (_, index) => (index === 32 ? 5 : 0)),
-  ).toString("base64url"),
-  clientDataJSON: "Y2xpZW50",
-  signature: "c2ln",
-};
-
-const KEYS: Record<string, number> = {
-  [A]: 1,
-  [B]: 2,
-  [C]: 3,
-  [D]: 4,
-  [OLD]: 5,
-  [FOREIGN]: 6,
-};
-
-const member = (node: string, address: string) => ({
-  node,
-  name: NAMES[node]!,
-  address,
-  key: key(KEYS[node]!),
-  signer: key(KEYS[node]! + 100),
-  port: 51820,
-  mtu: null,
-  endpoint: null,
-  nat: false,
-  psk: {} as Record<string, string>,
+beforeAll(async () => {
+  passkey = await testPasskey("pk1");
+  session = (await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign", "verify"],
+  )) as CryptoKeyPair;
 });
 
-type Member = ReturnType<typeof member> & { cut?: true };
+async function machine(
+  db: D1Database,
+  id: string,
+  options: {
+    kind?: "server" | "laptop";
+    state?: "requested" | "rejected" | "in" | "leaving" | null;
+    ready?: boolean;
+    reason?: string | null;
+    key?: string;
+  } = {},
+) {
+  const n = NUMBER[id]!;
+  await addNode(db, id, NAME[id]!, "0.7.92");
+  await db
+    .prepare(
+      "UPDATE nodes SET kind = ?1, seal_key = ?2, hostname = ?3, os = 'linux' WHERE id = ?4",
+    )
+    .bind(options.kind ?? "server", sealKey(n), `vps-${n}`, id)
+    .run();
+  if (options.state === null) return;
+  await db
+    .prepare(
+      "INSERT INTO network_members (node_id, state, key, signer, ready, reason, port, since) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 51820, ?7)",
+    )
+    .bind(
+      id,
+      options.state ?? "requested",
+      options.key ?? wgKey(n),
+      wgKey(n + 100),
+      options.ready === false ? 0 : 1,
+      options.reason ?? null,
+      AT,
+    )
+    .run();
+}
+
+type Member = Record<string, unknown> & { node: string; kind?: string };
+
+const member = (id: string, host: number, extra: Partial<Member> = {}) => ({
+  node: id,
+  name: NAME[id]!,
+  address: `10.88.37.${host}`,
+  key: wgKey(NUMBER[id]!),
+  signer: wgKey(NUMBER[id]! + 100),
+  sealKey: sealKey(NUMBER[id]!),
+  port: 51820,
+  mtu: null,
+  endpoint: `203.0.113.${host}:51820`,
+  nat: false,
+  psk: {},
+  ...extra,
+});
 
 function documentOf(
   version: number,
   members: Member[],
-  over: Record<string, unknown> = {},
+  extra: Record<string, unknown> = {},
 ) {
-  const nodes = members.map((entry) => entry.node);
   return {
     v: 1,
     version,
-    range: "10.88.0.0/24",
+    range: RANGE,
     port: 51820,
     mtu: 1420,
-    members: members.map((entry) => ({
-      ...entry,
+    members: members.map((one) => ({
+      ...one,
       psk: Object.fromEntries(
-        nodes
-          .filter((node) => node !== entry.node)
-          .map((node) => [node, "c2VhbGVk"]),
+        members
+          .filter(
+            (other) =>
+              other !== one &&
+              !(one.kind === "laptop" && other.kind === "laptop"),
+          )
+          .map((other) => [other.node, SEALED]),
       ),
     })),
-    blocked: [] as string[],
-    ...over,
+    blocked: [],
+    allow: [],
+    ...extra,
   };
 }
 
-const signedFor = (target: Record<string, string>) => ({
-  grant,
-  command: b64({ v: 1, ...target }),
-  signature: "c2lnbmF0dXJl",
+async function sign(document: object, verified = true) {
+  const assertion = await passkey.sign({
+    challenge: new Uint8Array(32),
+    origin: ORIGIN,
+    rpId: new URL(ORIGIN).hostname,
+    verified,
+  });
+  return signDocument(
+    { key: session.privateKey, grant: { grant: "e30", ...assertion } },
+    encoder.encode(JSON.stringify(document)),
+  );
+}
+
+const hashOf = (document: object) =>
+  documentHash(new Uint8Array(encoder.encode(JSON.stringify(document))));
+
+async function network() {
+  const harness = testEnv();
+  const post = async (document: object, verified = true) =>
+    harness.send("POST", "/api/network/document", {
+      signed: await sign(document, verified),
+      change: "Change the network",
+      detail: null,
+    });
+  return { ...harness, post };
+}
+
+async function created() {
+  const harness = await network();
+  await machine(harness.db, S1);
+  await machine(harness.db, S2);
+  const first = documentOf(1, [member(S1, 10), member(S2, 20)], {
+    allow: [
+      { from: { group: "laptops" }, to: { group: "servers" }, ports: "all" },
+    ],
+  });
+  expect((await harness.post(first)).status).toBe(200);
+  harness.hub.calls.length = 0;
+  return { ...harness, first, parent: await hashOf(first) };
+}
+
+const stale = (db: D1Database, match: string, row: unknown) =>
+  ({
+    prepare: (sql: string) =>
+      sql.includes(match)
+        ? { bind: () => ({ first: async () => row }) }
+        : db.prepare(sql),
+    batch: db.batch.bind(db),
+  }) as unknown as D1Database;
+
+const refusal = async (response: Response) => ({
+  status: response.status,
+  ...((await response.json()) as { code: string; message: string }),
 });
 
-function setup() {
-  const { db, sqlite } = createTestDb();
-  for (const [id, version, owner] of [
-    [A, "0.7.20", undefined],
-    [B, "0.7.20", undefined],
-    [C, "0.7.20", undefined],
-    [D, "0.7.20", undefined],
-    [OLD, "0.6.14", undefined],
-    [FOREIGN, "0.7.20", "someone-else"],
-  ] as const) {
-    seedNode(sqlite, { id, owner });
-    sqlite
-      .prepare(
-        "UPDATE nodes SET name = ?, agent_version = ?, last_seen_at = datetime('now') WHERE id = ?",
-      )
-      .run(NAMES[id]!, version, id);
-  }
-  const env = {
-    DB: db,
-    PUBLIC_ORIGIN: "https://kry.example.test",
-  } as unknown as Env;
-  const call = (method: string, path: string, body?: unknown) =>
-    app.request(
-      `https://kry.example.test${path}`,
-      {
-        method,
-        headers: { "content-type": "application/json" },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      },
-      env,
-    );
-  let trusted: Promise<TestPasskey> | null = null;
-  const passkey = () =>
-    (trusted ??= (async () => {
-      const made = await testPasskey("laptop");
-      sqlite
-        .prepare(
-          `INSERT INTO devices (id, owner_user_id, name, alg, public_key, created_at)
-           VALUES (?, ?, ?, -7, ?, '2026-09-01 00:00:00')`,
-        )
-        .run(made.id, OWNER, made.name, made.publicKey);
-      sqlite.prepare("UPDATE nodes SET trust_report = ?").run(
-        JSON.stringify({
-          version: 1,
-          core: [await fingerprint(made.publicKey)],
-          access: [],
-        }),
-      );
-      return made;
-    })());
-  const post = async (
-    document: unknown,
-    change = "Change the private network",
-    detail: string | null = null,
-    forged = false,
-  ) => {
-    const body = b64(document);
-    const signed = await signedBy(
-      await passkey(),
-      new Uint8Array(Buffer.from(body, "base64url")),
-      "https://kry.example.test",
-    );
-    return call("POST", "/api/network/document", {
-      signed: {
-        grant: signed.grant,
-        document: body,
-        signature: forged ? "c2lnbmF0dXJl" : signed.signature,
-      },
-      change,
-      detail,
-    });
-  };
-  const network = async () =>
-    (await (await call("GET", "/api/network")).json()) as Record<
-      string,
-      unknown
-    > & {
-      members: Record<string, unknown>[];
-      waiting: Record<string, unknown>[];
-      held: Record<string, unknown>[];
-      changes: Record<string, unknown>[];
-    };
-  const inventory = (
-    id: string,
-    extra: Partial<NonNullable<AgentActionsRequest["inventory"]>>,
-    hash = "a",
-  ) =>
-    receiveReport(
-      db,
-      {
-        id,
-        inventory_hash: null,
-        refresh_requested_at: null,
-        security: null,
-      } as unknown as AgentNode,
-      {
-        nodeId: id,
-        inventory: { hash: hash.repeat(64), services: [], ...extra },
-      },
-      NOW,
-    );
-  const change = (nodeId: string, action: string) => {
-    const target = {
-      id: crypto.randomUUID(),
-      nodeId,
-      kind: "network",
-      name: "kry0",
-    };
-    return call("POST", "/api/actions", {
-      action,
-      targets: [{ ...target, signed: signedFor({ ...target, action }) }],
-    });
-  };
-  const ask = (nodeId: string, action: string, args: Record<string, string>) =>
-    call("POST", "/api/actions", {
-      action,
-      targets: [{ nodeId, kind: "network", name: "kry0", args }],
-    });
-  return { db, sqlite, call, post, network, inventory, change, ask };
-}
-
-const json = async (response: Response | Promise<Response>) =>
-  (await (await response).json()) as Record<string, unknown>;
-
-describe("the network document", () => {
-  it("takes the first version and then only the next one", async () => {
-    const { post, network } = setup();
-    const first = documentOf(1, [
-      member(A, "10.88.0.1"),
-      member(B, "10.88.0.2"),
-    ]);
-    const created = await post(
-      first,
-      "Create the private network with vps-1 and vps-2",
-    );
-    expect(created.status).toBe(200);
-    const read = await network();
-    expect(read.network).toMatchObject({
-      range: "10.88.0.0/24",
+describe("POST /api/network/document", () => {
+  it("stores the first document, its members, addresses and a change", async () => {
+    const { db, post, hub } = await network();
+    await machine(db, S1);
+    await machine(db, S2);
+    const first = documentOf(1, [member(S1, 10), member(S2, 20)]);
+    const response = await post(first);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ version: 1 });
+    expect(
+      await db
+        .prepare("SELECT cidr, port, mtu, version, dns, deleted FROM network")
+        .first(),
+    ).toEqual({
+      cidr: RANGE,
       port: 51820,
       mtu: 1420,
       version: 1,
+      dns: null,
+      deleted: 0,
     });
-    expect(read.document).toEqual(first);
     expect(
-      read.members.map((entry) => [entry.nodeId, entry.address, entry.state]),
+      await db
+        .prepare("SELECT version, hash FROM network_documents")
+        .all()
+        .then((rows) => rows.results),
+    ).toEqual([{ version: 1, hash: await hashOf(first) }]);
+    expect(
+      (
+        await db
+          .prepare(
+            "SELECT node_id, state, address, key, endpoint, joined_at IS NOT NULL AS joined FROM network_members ORDER BY node_id",
+          )
+          .all()
+      ).results,
     ).toEqual([
-      [A, "10.88.0.1", "in"],
-      [B, "10.88.0.2", "in"],
+      {
+        node_id: S1,
+        state: "in",
+        address: "10.88.37.10",
+        key: wgKey(1),
+        endpoint: "203.0.113.10:51820",
+        joined: 1,
+      },
+      {
+        node_id: S2,
+        state: "in",
+        address: "10.88.37.20",
+        key: wgKey(2),
+        endpoint: "203.0.113.20:51820",
+        joined: 1,
+      },
     ]);
-    expect(read.changes).toMatchObject([
-      { change: "Create the private network with vps-1 and vps-2" },
+    expect(
+      (
+        await db
+          .prepare(
+            "SELECT address, node_id, freed_at FROM network_addresses ORDER BY address",
+          )
+          .all()
+      ).results,
+    ).toEqual([
+      { address: "10.88.37.10", node_id: S1, freed_at: null },
+      { address: "10.88.37.20", node_id: S2, freed_at: null },
     ]);
+    expect(
+      await db
+        .prepare("SELECT change, detail, nodes FROM network_changes")
+        .first(),
+    ).toEqual({
+      change: "Change the network",
+      detail: null,
+      nodes: JSON.stringify([S1, S2]),
+    });
+    expect(hub.calls).toEqual([
+      { path: "/document", body: { version: 1 } },
+      { path: "/announce", body: { topics: ["network", "fleet", "history"] } },
+    ]);
+  });
+
+  it("a stored document is pushed to online members", async () => {
+    const { post, hub, first, parent } = await created();
+    const second = documentOf(2, [member(S1, 10), member(S2, 20)], {
+      parent,
+      allow: first.allow,
+      dns: ["10.88.37.10"],
+    });
+    expect((await post(second)).status).toBe(200);
+    expect(hub.calls[0]).toEqual({ path: "/document", body: { version: 2 } });
+  });
+
+  it("a document that is not the next version is refused", async () => {
+    const { db, post, hub, parent } = await created();
     for (const version of [1, 3]) {
-      const refused = await post({ ...first, version });
-      expect(refused.status).toBe(409);
-      expect(await json(refused)).toEqual({
+      expect(
+        await refusal(
+          await post(documentOf(version, [member(S1, 10)], { parent })),
+        ),
+      ).toEqual({
+        status: 409,
         code: "VERSION_NOT_NEXT",
         message: "Someone changed the network meanwhile. Open it again.",
       });
     }
-    const next = documentOf(2, [
-      member(A, "10.88.0.1"),
-      member(B, "10.88.0.2"),
-      member(C, "10.88.0.3"),
-    ]);
-    expect((await post(next, "Add vps-3 to the private network")).status).toBe(
-      200,
-    );
-    expect((await network()).network).toMatchObject({ version: 2 });
+    expect(
+      await db
+        .prepare("SELECT COUNT(*) AS n FROM network_documents")
+        .first("n"),
+    ).toBe(1);
+    expect(hub.calls).toEqual([]);
   });
 
-  it("writes nothing for a document whose signature does not verify", async () => {
-    const { post, network } = setup();
-    const forged = await post(
-      documentOf(1, [member(A, "10.88.0.1"), member(B, "10.88.0.2")]),
-      "Create the private network",
-      null,
-      true,
-    );
-    expect(forged.status).toBe(400);
-    expect((await network()).network).toBeNull();
-  });
-
-  it("returns the stored body and keeps every version in the history", async () => {
-    const { post, network, sqlite } = setup();
-    const first = documentOf(1, [
-      member(A, "10.88.0.1"),
-      member(B, "10.88.0.2"),
-    ]);
-    await post(first, "Create the private network with vps-1 and vps-2");
-    expect((await network()).body).toBe(b64(first));
-    await post(
-      documentOf(2, [
-        member(A, "10.88.0.1"),
-        member(B, "10.88.0.2"),
-        member(C, "10.88.0.3"),
-      ]),
-      "Add vps-3 to the private network",
-    );
-    expect(
-      sqlite
-        .prepare("SELECT version FROM network_documents ORDER BY version")
-        .all(),
-    ).toEqual([{ version: 1 }, { version: 2 }]);
-  });
-
-  it("lists the wrong ports knocked in the last day, once each", async () => {
-    const { sqlite, network } = setup();
-    const insert = sqlite.prepare(
-      "INSERT INTO warnings (node_id, id, kind, detail, at) VALUES (?, ?, 'wrong-port', ?, ?)",
-    );
-    const detail = JSON.stringify({
-      from: "10.88.0.1",
-      target: "10.88.0.2:5433/tcp",
-    });
-    const now = Date.now();
-    const hour = (h: number) => new Date(now - h * 3_600_000).toISOString();
-    insert.run(B, "w1", detail, hour(2));
-    insert.run(B, "w2", detail, hour(1));
-    insert.run(
-      B,
-      "w3",
-      JSON.stringify({ from: "10.88.0.3", target: "x" }),
-      hour(30),
-    );
-    expect((await network()).wrongPorts).toEqual([
-      {
-        nodeId: B,
-        from: "10.88.0.1",
-        target: "10.88.0.2:5433/tcp",
-        at: hour(1),
-      },
-    ]);
-  });
-
-  it("keeps a quarantined member cut until it is released, and its old key blocked after", async () => {
-    const { db, sqlite, post, network } = setup();
-    await post(documentOf(1, [member(A, "10.88.0.1"), member(B, "10.88.0.2")]));
-    expect((await network()).quarantined).toEqual([]);
-    await quarantine(db, { nodeId: A, why: "why", now: Date.now() });
-    expect((await network()).quarantined).toEqual([A]);
-    const uncut = await post(
-      documentOf(2, [member(A, "10.88.0.1"), member(B, "10.88.0.2")]),
-    );
-    expect(uncut.status).toBe(422);
-    expect(await json(uncut)).toEqual({
-      code: "QUARANTINED",
-      message: "vps-1 is quarantined. Keep it cut off until you release it.",
-    });
-    expect(
-      (
-        await post(
-          documentOf(2, [
-            { ...member(A, "10.88.0.1"), cut: true },
-            member(B, "10.88.0.2"),
-          ]),
-        )
-      ).status,
-    ).toBe(200);
-    sqlite.exec("UPDATE quarantines SET released_at = 'now'");
-    const reused = await post(
-      documentOf(3, [member(A, "10.88.0.1"), member(B, "10.88.0.2")]),
-    );
-    expect(await json(reused)).toMatchObject({ code: "KEY_BLOCKED" });
-    expect(
-      (
-        await post(
-          documentOf(
-            3,
-            [
-              { ...member(A, "10.88.0.1"), key: key(9), signer: key(109) },
-              member(B, "10.88.0.2"),
-            ],
-            { blocked: [key(1)] },
-          ),
-        )
-      ).status,
-    ).toBe(200);
-  });
-
-  it("refuses an old agent, a foreign server, a bad document, and a changed range, port or address", async () => {
-    const { post } = setup();
-    const old = await post(
-      documentOf(1, [member(A, "10.88.0.1"), member(OLD, "10.88.0.2")]),
-    );
-    expect(old.status).toBe(422);
-    expect(await json(old)).toEqual({
-      code: "AGENT_TOO_OLD",
-      message: "Update the agent on old to 0.7.20 or newer.",
-    });
-    expect(
-      (
-        await post(
-          documentOf(1, [member(A, "10.88.0.1"), member(FOREIGN, "10.88.0.2")]),
-        )
-      ).status,
-    ).toBe(404);
-    expect(
-      (
-        await post({
-          ...documentOf(1, [member(A, "10.88.0.1")]),
-          members: [{ ...member(A, "10.88.0.1"), address: "10.0.0.1" }],
-        })
-      ).status,
-    ).toBe(400);
-    expect(
-      (
-        await post(
-          documentOf(1, [member(A, "10.88.0.1"), member(B, "10.88.0.2")]),
-        )
-      ).status,
-    ).toBe(200);
-    for (const changed of [
-      documentOf(2, [member(A, "10.88.0.1"), member(B, "10.88.0.2")], {
-        port: 51821,
-      }),
-      documentOf(
-        2,
-        [{ ...member(A, "10.88.1.1") }, { ...member(B, "10.88.1.2") }],
-        { range: "10.88.1.0/24" },
-      ),
-      documentOf(2, [member(A, "10.88.0.1"), member(B, "10.88.0.7")]),
-    ]) {
-      const refused = await post(changed);
-      expect(refused.status).toBe(422);
-      expect((await json(refused)).code).toBe("NETWORK_FIXED");
+  it("a document on another parent is refused", async () => {
+    const { post } = await created();
+    const other = await hashOf({ another: "body" });
+    for (const parent of [other, undefined]) {
+      const response = await post(
+        documentOf(2, [member(S1, 10), member(S2, 20)], { parent }),
+      );
+      expect(await refusal(response)).toMatchObject({
+        status: 409,
+        code: "VERSION_NOT_NEXT",
+      });
     }
   });
 
-  it("hands out never-used addresses first, freed ones last, and never a held one", async () => {
-    const { post, network, inventory, call } = setup();
-    await post(
-      documentOf(1, [
-        member(A, "10.88.0.1"),
-        member(B, "10.88.0.2"),
-        member(C, "10.88.0.3"),
-      ]),
+  it("a member key that differs from the request is refused", async () => {
+    const { db, post } = await network();
+    await machine(db, S1);
+    await machine(db, S2);
+    for (const changed of [
+      { key: wgKey(9) },
+      { signer: wgKey(9) },
+      { sealKey: sealKey(9) },
+    ]) {
+      const response = await post(
+        documentOf(1, [member(S1, 10), member(S2, 20, changed)]),
+      );
+      expect(await refusal(response)).toEqual({
+        status: 422,
+        code: "KEY_CHANGED",
+        message:
+          "server-2's keys differ from the ones it reported. Open it again.",
+      });
+    }
+    expect(await db.prepare("SELECT version FROM network").first()).toBeNull();
+  });
+
+  it("a member keeps its key unless its signer announced the new one", async () => {
+    const { db, post, first, parent } = await created();
+    const moved = documentOf(
+      2,
+      [member(S1, 10, { key: wgKey(7) }), member(S2, 20)],
+      { parent, allow: first.allow },
     );
-    await inventory(A, {
-      network: {
-        points: [
-          { stack: "backup", target: "vps-3.kry" },
-          { stack: "backup", target: "10.88.0.3:9000/tcp" },
-          { stack: "other", target: "10.88.0.30:9000/tcp" },
-        ],
-      },
+    expect(await refusal(await post(moved))).toMatchObject({
+      status: 422,
+      code: "KEY_CHANGED",
     });
-    await post(
-      documentOf(2, [member(A, "10.88.0.1"), member(B, "10.88.0.2")], {
-        blocked: [key(3)],
+    await db
+      .prepare(
+        "UPDATE network_members SET announce_key = ?1, announce_signature = 'c2ln' WHERE node_id = ?2",
+      )
+      .bind(wgKey(7), S1)
+      .run();
+    expect((await post(moved)).status).toBe(200);
+    expect(
+      await db
+        .prepare(
+          "SELECT key, announce_key FROM network_members WHERE node_id = ?",
+        )
+        .bind(S1)
+        .first(),
+    ).toEqual({ key: wgKey(7), announce_key: null });
+  });
+
+  it("a new member that was rejected is refused", async () => {
+    const { db, post, first, parent } = await created();
+    await machine(db, S3, { state: "rejected" });
+    const response = await post(
+      documentOf(2, [member(S1, 10), member(S2, 20), member(S3, 30)], {
+        parent,
+        allow: first.allow,
       }),
-      "Remove vps-3 from the private network",
     );
-    await post(
-      documentOf(3, [member(A, "10.88.0.1")], { blocked: [key(3), key(2)] }),
+    expect(await refusal(response)).toEqual({
+      status: 422,
+      code: "NOT_REQUESTED",
+      message: "server-3 has not asked to join the private network.",
+    });
+  });
+
+  it("a new member that is not ready is refused with its reason", async () => {
+    const { db, post } = await network();
+    await machine(db, S1);
+    await machine(db, S2, {
+      ready: false,
+      reason: "The kernel has no WireGuard module.",
+    });
+    const response = await post(
+      documentOf(1, [member(S1, 10), member(S2, 20)]),
     );
-    const read = await network();
-    expect(read.held).toEqual([
+    expect(await refusal(response)).toEqual({
+      status: 422,
+      code: "NOT_READY",
+      message: "server-2 cannot join: The kernel has no WireGuard module.",
+    });
+  });
+
+  it("refuses a member that is not enrolled or named as the wrong kind", async () => {
+    const { db, post } = await network();
+    await machine(db, S1);
+    await machine(db, L1, { kind: "laptop" });
+    expect(
+      await refusal(
+        await post(documentOf(1, [member(S1, 10), member(S2, 20)])),
+      ),
+    ).toEqual({
+      status: 404,
+      code: "NOT_FOUND",
+      message: "server-2 is not enrolled.",
+    });
+    expect(
+      await refusal(
+        await post(documentOf(1, [member(S1, 10), member(L1, 40)])),
+      ),
+    ).toEqual({
+      status: 422,
+      code: "WRONG_KIND",
+      message: "The document lists laptop-1 as the wrong kind of member.",
+    });
+  });
+
+  it("refuses a malformed document and a passkey opened without UV", async () => {
+    const { db, post, send } = await network();
+    await machine(db, S1);
+    expect(
+      await refusal(await post(documentOf(1, [member(S1, 10)]), false)),
+    ).toEqual({
+      status: 400,
+      code: "VERIFICATION_NEEDED",
+      message:
+        "This passkey was opened without your fingerprint, face or PIN. Open it with one of those.",
+    });
+    const broken = await send("POST", "/api/network/document", {
+      signed: await sign({ v: 1, version: 1 }),
+      change: "Change the network",
+      detail: null,
+    });
+    expect(broken.status).toBe(400);
+    const loose = await send("POST", "/api/network/document", {
+      signed: "{}",
+      change: "Change the network",
+      detail: null,
+    });
+    expect(loose.status).toBe(400);
+  });
+
+  it("a broken authenticatorData is a malformed request, not an error", async () => {
+    const { db, send } = await network();
+    await machine(db, S1);
+    for (const authenticatorData of ["A", "AAAA"]) {
+      const signed = JSON.parse(
+        await sign(documentOf(1, [member(S1, 10)])),
+      ) as { grant: Record<string, string> };
+      signed.grant.authenticatorData = authenticatorData;
+      const response = await send("POST", "/api/network/document", {
+        signed: JSON.stringify(signed),
+        change: "Change the network",
+      });
+      expect(await refusal(response)).toMatchObject({
+        status: 400,
+        code: "INVALID_REQUEST",
+      });
+    }
+  });
+
+  it("a live network keeps its range and every member its address", async () => {
+    const { post, first, parent } = await created();
+    const moved = documentOf(
+      2,
+      [
+        member(S1, 10, { address: "10.88.38.10" }),
+        member(S2, 20, { address: "10.88.38.20" }),
+      ],
+      { parent, allow: first.allow, range: "10.88.38.0/24" },
+    );
+    expect(await refusal(await post(moved))).toEqual({
+      status: 422,
+      code: "RANGE_CHANGED",
+      message: `The network keeps its range ${RANGE}. Delete it and create it again to change it.`,
+    });
+    const readdressed = documentOf(2, [member(S1, 11), member(S2, 20)], {
+      parent,
+      allow: first.allow,
+    });
+    expect(await refusal(await post(readdressed))).toEqual({
+      status: 422,
+      code: "ADDRESS_CHANGED",
+      message: "server-1 keeps its address 10.88.37.10.",
+    });
+  });
+
+  it("a second document for the same version stores nothing of it", async () => {
+    const { db, post, hub, first, parent } = await created();
+    await db
+      .prepare(
+        "INSERT INTO network_documents (version, signed, hash, created_at) VALUES (2, 'the other dashboard', 'h2', ?1)",
+      )
+      .bind(AT)
+      .run();
+    const response = await post(
+      documentOf(2, [member(S1, 10)], {
+        parent,
+        allow: first.allow,
+        blocked: [wgKey(2)],
+      }),
+    );
+    expect(await refusal(response)).toMatchObject({
+      status: 409,
+      code: "VERSION_NOT_NEXT",
+    });
+    expect(await db.prepare("SELECT version FROM network").first()).toEqual({
+      version: 1,
+    });
+    expect(
+      await db
+        .prepare("SELECT signed FROM network_documents WHERE version = 2")
+        .first("signed"),
+    ).toBe("the other dashboard");
+    expect(
+      await db
+        .prepare("SELECT state FROM network_members WHERE node_id = ?")
+        .bind(S2)
+        .first("state"),
+    ).toBe("in");
+    expect(
+      await db.prepare("SELECT COUNT(*) AS n FROM network_changes").first("n"),
+    ).toBe(1);
+    expect(
+      await db.prepare("SELECT COUNT(*) AS n FROM network_blocked").first("n"),
+    ).toBe(0);
+    expect(hub.calls).toEqual([]);
+  });
+
+  it("a removed member leaves, frees its address and its key is blocked", async () => {
+    const { db, post, first, parent } = await created();
+    const second = documentOf(2, [member(S1, 10)], {
+      parent,
+      allow: first.allow,
+      blocked: [wgKey(2)],
+    });
+    expect((await post(second)).status).toBe(200);
+    expect(
+      await db
+        .prepare("SELECT state FROM network_members WHERE node_id = ?")
+        .bind(S2)
+        .first("state"),
+    ).toBe("leaving");
+    expect(
+      await db
+        .prepare(
+          "SELECT freed_at IS NOT NULL AS freed FROM network_addresses WHERE address = '10.88.37.20'",
+        )
+        .first("freed"),
+    ).toBe(1);
+    expect(
+      await db.prepare("SELECT key, node_id FROM network_blocked").first(),
+    ).toEqual({ key: wgKey(2), node_id: S2 });
+    expect(
+      await db
+        .prepare("SELECT nodes FROM network_changes ORDER BY at DESC LIMIT 1")
+        .first("nodes"),
+    ).toBe(JSON.stringify([S1, S2]));
+  });
+});
+
+describe("addresses and machines that never left", () => {
+  it("a new member's address that another machine still holds is refused", async () => {
+    const { db, post, first, parent } = await created();
+    await machine(db, S3);
+    const taken = documentOf(2, [member(S1, 10), member(S3, 20)], {
+      parent,
+      allow: first.allow,
+    });
+    expect(await refusal(await post(taken))).toEqual({
+      status: 422,
+      code: "ADDRESS_TAKEN",
+      message: "10.88.37.20 is still held by server-2. Open it again.",
+    });
+    expect(await db.prepare("SELECT version FROM network").first()).toEqual({
+      version: 1,
+    });
+    const free = documentOf(2, [member(S1, 10), member(S3, 30)], {
+      parent,
+      allow: first.allow,
+    });
+    expect((await post(free)).status).toBe(200);
+  });
+
+  it("creating the network again lets go of machines that never left", async () => {
+    const { db, post, parent } = await created();
+    const deleted = documentOf(2, [], { parent, deleted: true });
+    expect((await post(deleted)).status).toBe(200);
+    await machine(db, S3);
+    const again = documentOf(3, [member(S3, 30, { address: "10.88.38.30" })], {
+      parent: await hashOf(deleted),
+      range: "10.88.38.0/24",
+    });
+    expect((await post(again)).status).toBe(200);
+    expect(
+      await db
+        .prepare("SELECT node_id, state FROM network_members ORDER BY node_id")
+        .all()
+        .then((rows) => rows.results),
+    ).toEqual([{ node_id: S3, state: "in" }]);
+  });
+});
+
+describe("GET /api/network", () => {
+  it("shows the network, members, requests and rules", async () => {
+    const { db, call, first, hub } = await created();
+    await machine(db, L1, { kind: "laptop" });
+    await machine(db, S3, { state: "rejected" });
+    await db
+      .prepare("UPDATE network_members SET failure = ?1 WHERE node_id = ?2")
+      .bind("the document names another key for server-1", S1)
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO network_links (a, b, answering, ms, since) VALUES (?1, ?2, 1, 3.5, ?3)",
+      )
+      .bind(S1, S2, AT)
+      .run();
+    const response = await call("/api/network");
+    expect(response.status).toBe(200);
+    const view = (await response.json()) as Record<string, unknown>;
+    expect(view.network).toEqual({
+      range: RANGE,
+      port: 51820,
+      mtu: 1420,
+      version: 1,
+      dns: null,
+      deleted: false,
+    });
+    expect(view.members).toEqual([
       {
-        address: "10.88.0.3",
-        nodeId: C,
-        nodeName: "vps-3",
-        points: [
-          { nodeId: A, stack: "backup", target: "vps-3.kry" },
-          { nodeId: A, stack: "backup", target: "10.88.0.3:9000/tcp" },
-        ],
+        node: S1,
+        name: "server-1",
+        kind: "server",
+        state: "in",
+        address: "10.88.37.10",
+        key: wgKey(1),
+        signer: wgKey(101),
+        port: 51820,
+        mtu: null,
+        endpoint: "203.0.113.10:51820",
+        nat: false,
+        applied: 0,
+        failure: "the document names another key for server-1",
+        announced: null,
+        since: expect.any(String),
+        joinedAt: expect.any(String),
+      },
+      expect.objectContaining({ node: S2, name: "server-2", failure: null }),
+    ]);
+    expect(hub.calls).toEqual([{ path: "/refresh", body: {} }]);
+    expect(view.requests).toEqual([
+      {
+        node: L1,
+        name: "laptop-1",
+        kind: "laptop",
+        hostname: "vps-4",
+        os: "linux",
+        key: wgKey(4),
+        signer: wgKey(104),
+        sealKey: sealKey(4),
+        ready: true,
+        reason: null,
+        since: AT,
       },
     ]);
-    expect(read.members[0]).toMatchObject({
-      points: [
-        { stack: "backup", target: "vps-3.kry" },
-        { stack: "backup", target: "10.88.0.3:9000/tcp" },
-        { stack: "other", target: "10.88.0.30:9000/tcp" },
-      ],
-    });
-    expect(read.members.map((entry) => [entry.nodeId, entry.state])).toEqual([
-      [A, "in"],
-      [B, "leaving"],
-      [C, "leaving"],
+    expect(view.rejected).toEqual([{ node: S3, name: "server-3" }]);
+    expect(view.allow).toEqual(first.allow);
+    expect(view.links).toEqual([
+      { a: S1, b: S2, answering: true, ms: 3.5, since: AT },
     ]);
-    expect(await json(call("GET", `/api/network/next?nodes=${D}`))).toEqual({
-      addresses: [{ nodeId: D, address: "10.88.0.4", name: "vps-4.kry" }],
-      held: [
+  });
+
+  it("shows no network before one is made", async () => {
+    const { call } = await network();
+    expect(await (await call("/api/network")).json()).toEqual({
+      network: null,
+      members: [],
+      requests: [],
+      rejected: [],
+      allow: [],
+      links: [],
+    });
+  });
+
+  it("the view never contains a preshared key", async () => {
+    const { call, db } = await created();
+    await machine(db, S3);
+    const view = await (await call("/api/network")).text();
+    expect(view).not.toContain(SEALED);
+    expect(view).not.toMatch(/psk|preshared|private/iu);
+    const next = await (await call(`/api/network/next?for=${S3}`)).text();
+    expect(next).not.toMatch(/preshared|private/iu);
+  });
+});
+
+describe("GET /api/network/applied", () => {
+  it("says what each member applied without asking the hub", async () => {
+    const { db, call, hub } = await created();
+    hub.online = [S1];
+    await db
+      .prepare(
+        "UPDATE network_members SET applied = 1, failure = NULL WHERE node_id = ?1",
+      )
+      .bind(S1)
+      .run();
+    await db
+      .prepare("UPDATE network_members SET failure = ?1 WHERE node_id = ?2")
+      .bind("the tunnel did not come up", S2)
+      .run();
+    const response = await call("/api/network/applied");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      version: 1,
+      members: [
         {
-          address: "10.88.0.3",
-          nodeName: "vps-3",
-          points: [
-            { nodeId: A, stack: "backup", target: "vps-3.kry" },
-            { nodeId: A, stack: "backup", target: "10.88.0.3:9000/tcp" },
-          ],
+          node: S1,
+          name: "server-1",
+          applied: 1,
+          failure: null,
+          online: true,
+        },
+        {
+          node: S2,
+          name: "server-2",
+          applied: 0,
+          failure: "the tunnel did not come up",
+          online: false,
         },
       ],
     });
-    for (const address of ["10.88.0.2", "10.88.0.3"]) {
-      const refused = await post(
-        documentOf(4, [member(A, "10.88.0.1"), member(D, address)]),
-      );
-      expect(refused.status).toBe(422);
-      expect((await json(refused)).code).toBe("ADDRESS_NOT_NEXT");
+    expect(hub.calls.map((one) => one.path)).toEqual(["/online"]);
+  });
+
+  it("is empty before a network exists", async () => {
+    const { call } = await network();
+    expect(await (await call("/api/network/applied")).json()).toEqual({
+      version: 0,
+      members: [],
+    });
+  });
+});
+
+describe("GET /api/network/current", () => {
+  it("hands the live document's stored bytes and their hash", async () => {
+    const { call, first, parent } = await created();
+    const response = await call("/api/network/current");
+    expect(response.status).toBe(200);
+    const current = (await response.json()) as Record<string, unknown>;
+    expect(Object.keys(current)).toEqual(["version", "hash", "document"]);
+    expect(current.version).toBe(1);
+    expect(current.hash).toBe(parent);
+    const body = Buffer.from(current.document as string, "base64url");
+    expect(body.toString("utf8")).toBe(JSON.stringify(first));
+    expect(await documentHash(new Uint8Array(body))).toBe(parent);
+  });
+
+  it("answers 404 when there is no network or it was deleted", async () => {
+    const { call } = await network();
+    expect((await call("/api/network/current")).status).toBe(404);
+    const live = await created();
+    const gone = documentOf(2, [], {
+      deleted: true,
+      parent: live.parent,
+      blocked: [wgKey(1), wgKey(2)],
+    });
+    expect((await live.post(gone)).status).toBe(200);
+    expect((await live.call("/api/network/current")).status).toBe(404);
+  });
+});
+
+describe("GET /api/network/next", () => {
+  it("hands the current document, its hash and what the new members need", async () => {
+    const { call, db, first, parent } = await created();
+    await machine(db, L1, { kind: "laptop" });
+    const response = await call(`/api/network/next?for=${L1}`);
+    expect(response.status).toBe(200);
+    const next = (await response.json()) as {
+      document: unknown;
+      hash: string;
+      prepared: unknown;
+      addresses: Record<string, string>;
+      relayPorts: unknown;
+    };
+    expect(next.document).toEqual(first);
+    expect(next.hash).toBe(parent);
+    expect(next.prepared).toEqual({
+      [L1]: { key: wgKey(4), signer: wgKey(104), port: 51820, mtu: null },
+    });
+    expect(next).not.toHaveProperty("sealKeys");
+    expect(Object.keys(next.addresses)).toEqual([L1]);
+    expect(next.addresses[L1]).toMatch(/^10\.88\.37\.\d+$/u);
+    expect(next.relayPorts).toEqual({});
+  });
+
+  it("hands the address each requested machine connects from", async () => {
+    const { call, db } = await created();
+    await machine(db, S3);
+    await machine(db, L1, { kind: "laptop" });
+    await db
+      .prepare("UPDATE nodes SET seen_ip = '203.0.113.9' WHERE id = ?")
+      .bind(S3)
+      .run();
+    const next = (await (
+      await call(`/api/network/next?for=${S3},${L1}`)
+    ).json()) as { seen: Record<string, string | null> };
+    expect(next.seen).toEqual({ [S3]: "203.0.113.9", [L1]: null });
+  });
+
+  it("addresses for new members are random and never taken", async () => {
+    const { call, db } = await created();
+    await machine(db, S3);
+    for (let host = 1; host <= 254; host += 1) {
+      if (host === 7 || host === 200) continue;
+      await db
+        .prepare(
+          "INSERT OR IGNORE INTO network_addresses (address, node_id, freed_at) VALUES (?1, NULL, NULL)",
+        )
+        .bind(`10.88.37.${host}`)
+        .run();
     }
-    expect(
-      (
-        await post(
-          documentOf(4, [member(A, "10.88.0.1"), member(D, "10.88.0.4")]),
-        )
-      ).status,
-    ).toBe(200);
-    await inventory(A, { network: { points: [] } }, "b");
-    expect((await network()).held).toEqual([]);
-    const next = await json(call("GET", `/api/network/next?nodes=${B},${C}`));
-    expect(next.addresses).toEqual([
-      { nodeId: B, address: "10.88.0.5", name: "vps-2.kry" },
-      { nodeId: C, address: "10.88.0.6", name: "vps-3.kry" },
-    ]);
+    const seen = new Set<string>();
+    for (let round = 0; round < 40; round += 1) {
+      const next = (await (
+        await call(`/api/network/next?for=${S3}`)
+      ).json()) as { addresses: Record<string, string> };
+      seen.add(next.addresses[S3]!);
+    }
+    expect([...seen].sort()).toEqual(["10.88.37.200", "10.88.37.7"]);
   });
 
-  it("deletes the network, lets every address go, and a new one continues the versions", async () => {
-    const { post, network, call } = setup();
-    await post(documentOf(1, [member(A, "10.88.0.1"), member(B, "10.88.0.2")]));
-    expect(await json(call("GET", "/api/settings/private-ranges"))).toEqual({
-      ranges: [],
-      network: "10.88.0.0/24",
-    });
-    const deleted = documentOf(2, [], { deleted: true });
-    expect((await post(deleted, "Delete the private network")).status).toBe(
-      200,
-    );
-    const read = await network();
-    expect(read.network).toBeNull();
-    expect(read.version).toBe(2);
-    expect(read.held).toEqual([]);
-    expect(read.members.map((entry) => entry.state)).toEqual([
-      "leaving",
-      "leaving",
-    ]);
-    expect(await json(call("GET", "/api/settings/private-ranges"))).toEqual({
-      ranges: [],
-      network: null,
-    });
-    const again = documentOf(3, [{ ...member(A, "10.88.5.1") }], {
-      range: "10.88.5.0/24",
-    });
-    expect((await post(again)).status).toBe(200);
-    expect((await network()).network).toMatchObject({
-      range: "10.88.5.0/24",
-      version: 3,
-    });
-  });
-});
-
-describe("servers getting ready", () => {
-  it("wait to join while they report a prepared key, and stop waiting after Not Now", async () => {
-    const { inventory, network } = setup();
-    await inventory(D, {
-      network: {
-        prepared: { key: key(4), signer: key(104), port: 51821, mtu: 1500 },
-        points: [],
-      },
-    });
-    expect((await network()).waiting).toMatchObject([
-      {
-        nodeId: D,
-        name: "vps-4",
-        key: key(4),
-        signer: key(104),
-        port: 51821,
-        mtu: 1500,
-      },
-    ]);
-    await inventory(D, {}, "b");
-    expect((await network()).waiting).toEqual([]);
-  });
-});
-
-describe("network actions", () => {
-  it("are refused below 0.7.20 and read beside a pending change", async () => {
-    const { change, ask } = setup();
-    const old = await change(OLD, "prepare");
-    expect(old.status).toBe(422);
-    expect(await json(old)).toEqual({
-      code: "AGENT_TOO_OLD",
-      message: "Update the agent on old to 0.7.20 or newer.",
-    });
-    expect((await ask(OLD, "inspect", {})).status).toBe(422);
-    expect((await change(A, "prepare")).status).toBe(201);
-    expect((await change(A, "rekey")).status).toBe(409);
-    expect((await ask(A, "inspect", {})).status).toBe(201);
-    expect((await ask(A, "inspect", {})).status).toBe(201);
-    const peers = Array.from(
-      { length: 32 },
-      (_, index) => `10.0.0.${index + 1}:51820`,
-    ).join(" ");
-    expect((await ask(A, "probe", { port: "51820", peers })).status).toBe(400);
-    expect(
-      (await ask(A, "probe", { port: "51820", peers: "203.0.113.21:51820" }))
-        .status,
-    ).toBe(201);
-    expect(
-      (await ask(A, "test", { peer: B, address: "10.88.0.2", mtu: "1420" }))
-        .status,
-    ).toBe(201);
-  });
-});
-
-describe("network changes", () => {
-  it("show in History, are found by Search, and name the servers that joined and left", async () => {
-    const { post, call } = setup();
-    await post(
-      documentOf(1, [member(A, "10.88.0.1"), member(B, "10.88.0.2")]),
-      "Create the private network with vps-1 and vps-2",
-      "Addresses 10.88.0.0/24 · Port 51820/udp",
-    );
-    await post(
-      documentOf(2, [member(A, "10.88.0.1")], { blocked: [key(2)] }),
-      "Remove vps-2 from the private network",
-    );
-    expect(
-      (
-        await call("POST", "/api/network/tests", {
-          change: "Test vps-1 ↔ vps-2",
-          detail: "Large packets lost · Use 1380 was offered",
-          nodes: [A, B],
-        })
-      ).status,
-    ).toBe(201);
-    const history = await json(call("GET", "/api/history"));
-    expect(
-      (history.entries as { type: string; change?: { change: string } }[])
-        .filter((entry) => entry.type === "network")
-        .map((entry) => entry.change!.change),
-    ).toEqual([
-      "Test vps-1 ↔ vps-2",
-      "Remove vps-2 from the private network",
-      "Create the private network with vps-1 and vps-2",
-    ]);
-    const found = await json(call("GET", "/api/history?q=1380"));
-    expect(
-      (found.entries as { type: string }[]).map((entry) => entry.type),
-    ).toEqual(["network"]);
-    const own = await json(call("GET", `/api/nodes/${B}/actions`));
-    expect(
-      (own.network as { change: string }[]).map((entry) => entry.change),
-    ).toEqual(["Left Private Network", "Joined Private Network"]);
-    expect(
-      (
-        (await json(call("GET", `/api/history?node=${A}`))).entries as {
-          type: string;
-        }[]
-      ).filter((entry) => entry.type === "network"),
-    ).toHaveLength(3);
-  });
-});
-
-describe("Delete Node", () => {
-  it("is refused while the server is in the network", async () => {
-    const { post, call } = setup();
-    await post(documentOf(1, [member(A, "10.88.0.1"), member(B, "10.88.0.2")]));
-    const refused = await call("DELETE", `/api/nodes/${A}`);
-    expect(refused.status).toBe(409);
-    expect(await json(refused)).toEqual({
-      code: "NETWORK_MEMBER",
-      message: "Remove vps-1 from the private network first.",
-    });
-  });
-
-  it("refuses to take Krynodes off a server that is still in the network", async () => {
-    const { post, call } = setup();
-    await post(documentOf(1, [member(A, "10.88.0.1"), member(B, "10.88.0.2")]));
-    const target = {
-      id: crypto.randomUUID(),
-      nodeId: A,
-      kind: "host",
-      name: "server",
+  it("uses the browser's range when there is no network, and checks it", async () => {
+    const { call, db } = await network();
+    await machine(db, S1);
+    const fresh = (await (
+      await call(`/api/network/next?for=${S1}&range=10.88.9.0/24`)
+    ).json()) as {
+      document: unknown;
+      hash: unknown;
+      addresses: Record<string, string>;
     };
-    const refused = await call("POST", "/api/actions", {
-      action: "uninstall",
-      targets: [
-        { ...target, signed: signedFor({ ...target, action: "uninstall" }) },
-      ],
+    expect(fresh.document).toBeNull();
+    expect(fresh.hash).toBeNull();
+    expect(fresh.addresses[S1]).toMatch(/^10\.88\.9\.\d+$/u);
+    for (const query of [
+      `for=${S1}`,
+      `for=${S1}&range=10.89.9.0/24`,
+      `for=${S1}&range=10.88.9.0/16`,
+      "range=10.88.9.0/24",
+      `for=${S1},${S1}&range=10.88.9.0/24`,
+    ]) {
+      expect((await call(`/api/network/next?${query}`)).status).toBe(400);
+    }
+  });
+
+  it("refuses a range over the live one and a machine that did not ask", async () => {
+    const { call, db } = await created();
+    await machine(db, S3, { state: "rejected" });
+    expect(
+      (await call(`/api/network/next?for=${S3}&range=${RANGE}`)).status,
+    ).toBe(400);
+    expect(
+      await refusal(await call(`/api/network/next?for=${S3}`)),
+    ).toMatchObject({
+      status: 422,
+      code: "NOT_REQUESTED",
     });
-    expect(refused.status).toBe(409);
-    expect(await json(refused)).toMatchObject({ code: "NETWORK_MEMBER" });
+    expect(
+      (await call(`/api/network/next?for=55555555-5555-4555-8555-555555555555`))
+        .status,
+    ).toBe(404);
   });
 });
 
-describe("laptops in the network document", () => {
-  const L = "77777777-7777-4777-8777-777777777777";
-
-  const laptopMember = () => ({
-    ...member(A, "10.88.0.3"),
-    node: L,
-    name: "laptop-1",
-    key: key(7),
-    signer: key(107),
-    nat: true,
-    kind: "laptop" as const,
-  });
-
-  type Entry = Member & {
-    kind?: "laptop";
-    exit?: true;
-  };
-
-  const linkedOf = (
-    version: number,
-    members: Entry[],
-    over: Record<string, unknown> = {},
-  ) => {
-    let next = NETWORK.relayPort;
-    return {
-      ...documentOf(version, members, over),
-      members: members.map((entry) => ({
-        ...entry,
-        psk: Object.fromEntries(
-          members
-            .filter((other) => other !== entry && links(entry, other))
-            .map((other) => [other.node, "c2VhbGVk"]),
-        ),
-        ...(entry.kind === "laptop"
-          ? {
-              relay: Object.fromEntries(
-                members
-                  .filter(
-                    (other) =>
-                      other.kind !== "laptop" && other.nat && !other.cut,
-                  )
-                  .map((other) => [other.node, next++]),
-              ),
-            }
-          : {}),
-      })),
-    };
-  };
-
-  function laptopSetup(version = "0.7.24") {
-    const made = setup();
-    seedNode(made.sqlite, { id: L });
-    made.sqlite
-      .prepare(
-        "UPDATE nodes SET name = 'laptop-1', kind = 'laptop', agent_version = '0.7.24', last_seen_at = '2026-11-15 08:00:00', seal_key = 'seal-laptop-1' WHERE id = ?",
-      )
-      .run(L);
-    made.sqlite
-      .prepare("UPDATE nodes SET agent_version = ? WHERE id IN (?, ?)")
-      .run(version, A, B);
-    made.sqlite
-      .prepare(
-        `INSERT INTO network_members (node_id, state, port, key, signer, since)
-         VALUES (?, 'waiting', 51820, ?, ?, 'now')`,
-      )
-      .run(L, key(7), key(107));
-    return made;
-  }
-
-  const servers = () => [member(A, "10.88.0.1"), member(B, "10.88.0.2")];
-  const kinds = async (call: ReturnType<typeof setup>["call"]) => [
-    ((await json(call("GET", "/api/network"))).changes as { kind: string }[])
-      .map((change) => String(change.kind))
-      .sort(),
-    (
-      (await json(call("GET", "/api/history"))).entries as {
-        change: { kind: string };
-      }[]
-    )
-      .map((entry) => String(entry.change.kind))
-      .sort(),
-  ];
-
-  it("records adding and removing a laptop and turning an exit on as their kinds", async () => {
-    const { post, call } = laptopSetup();
-    expect((await post(linkedOf(1, servers()))).status).toBe(200);
+describe("join requests", () => {
+  it("reject and again flip the request and log a change", async () => {
+    const { db, send, hub } = await network();
+    await machine(db, S3);
+    const state = () =>
+      db
+        .prepare("SELECT state FROM network_members WHERE node_id = ?")
+        .bind(S3)
+        .first("state");
     expect(
-      (await post(linkedOf(2, [...servers(), laptopMember()]))).status,
+      (await send("POST", `/api/network/requests/${S3}/reject`)).status,
     ).toBe(200);
+    expect(await state()).toBe("rejected");
+    expect(
+      await refusal(await send("POST", `/api/network/requests/${S3}/reject`)),
+    ).toMatchObject({ status: 409, code: "NOT_REQUESTED" });
+    expect(
+      (await send("POST", `/api/network/requests/${S3}/again`)).status,
+    ).toBe(200);
+    expect(await state()).toBe("requested");
     expect(
       (
-        await post(
-          linkedOf(3, [
-            { ...member(A, "10.88.0.1"), exit: true },
-            member(B, "10.88.0.2"),
-            laptopMember(),
-          ]),
-        )
-      ).status,
-    ).toBe(200);
-    expect(
-      (
-        await post(
-          linkedOf(
-            4,
-            [{ ...member(A, "10.88.0.1"), exit: true }, member(B, "10.88.0.2")],
-            {
-              blocked: [key(7)],
-            },
-          ),
-        )
-      ).status,
-    ).toBe(200);
-    const expected = ["laptop.add", "laptop.remove", "network.exit", "null"];
-    expect(await kinds(call)).toEqual([expected, expected]);
-  });
-
-  it("accepts two laptops beside a server behind NAT, each pair on its own relay port", async () => {
-    const { post, sqlite } = laptopSetup();
-    const second = "88888888-8888-4888-8888-888888888888";
-    seedNode(sqlite, { id: second });
-    sqlite
-      .prepare(
-        "UPDATE nodes SET name = 'laptop-2', kind = 'laptop', agent_version = '0.7.24', seal_key = 'seal-laptop-2' WHERE id = ?",
-      )
-      .run(second);
-    const nat = { ...member(B, "10.88.0.2"), nat: true };
-    expect(
-      (await post(linkedOf(1, [member(A, "10.88.0.1"), nat]))).status,
-    ).toBe(200);
-    const made = linkedOf(2, [
-      member(A, "10.88.0.1"),
-      nat,
-      laptopMember(),
-      {
-        ...laptopMember(),
-        node: second,
-        name: "laptop-2",
-        address: "10.88.0.4",
-        key: key(8),
-        signer: key(108),
-      },
-    ]);
-    expect(
-      made.members.map((entry) => ("relay" in entry ? entry.relay : null)),
+        await db
+          .prepare("SELECT change, nodes FROM network_changes ORDER BY rowid")
+          .all()
+      ).results,
     ).toEqual([
-      null,
-      null,
-      { [B]: NETWORK.relayPort },
-      { [B]: NETWORK.relayPort + 1 },
-    ]);
-    expect((await post(made)).status).toBe(200);
-  });
-
-  it("retires a removed laptop's node and token at once, and a removed server stays", async () => {
-    const { post, call, sqlite } = laptopSetup();
-    const row = (id: string) =>
-      sqlite
-        .prepare(
-          `SELECT disabled_at IS NOT NULL AS disabled, agent_token_hash AS token,
-             (SELECT state FROM network_members WHERE node_id = nodes.id) AS state
-           FROM nodes WHERE id = ?`,
-        )
-        .get(id);
-    await post(linkedOf(1, servers()));
-    await post(linkedOf(2, [...servers(), laptopMember()]));
-    expect(row(L)).toEqual({ disabled: 0, token: `hash-${L}`, state: "in" });
-    const removed = await post(linkedOf(3, servers(), { blocked: [key(7)] }));
-    expect(removed.status).toBe(200);
-    expect(row(L)).toEqual({ disabled: 1, token: `retired-${L}`, state: null });
-    expect((await json(call("GET", "/api/network"))).laptops).toEqual([]);
-    const left = await post(
-      linkedOf(4, [member(A, "10.88.0.1")], { blocked: [key(7), key(2)] }),
-    );
-    expect(left.status).toBe(200);
-    expect(row(B)).toEqual({
-      disabled: 0,
-      token: `hash-${B}`,
-      state: "leaving",
-    });
-  });
-
-  it("retires every laptop when the network is deleted", async () => {
-    const { post, call, sqlite } = laptopSetup();
-    await post(linkedOf(1, servers()));
-    await post(linkedOf(2, [...servers(), laptopMember()]));
-    const deleted = await post(
-      documentOf(3, [], { deleted: true }),
-      "Delete the private network",
-    );
-    expect(deleted.status).toBe(200);
-    expect(
-      sqlite
-        .prepare(
-          `SELECT disabled_at IS NOT NULL AS disabled, agent_token_hash AS token,
-             (SELECT COUNT(*) FROM network_members WHERE node_id = nodes.id) AS rows
-           FROM nodes WHERE id = ?`,
-        )
-        .get(L),
-    ).toEqual({ disabled: 1, token: `retired-${L}`, rows: 0 });
-    expect((await json(call("GET", "/api/network"))).laptops).toEqual([]);
-    expect(
-      sqlite
-        .prepare(
-          "SELECT state FROM network_members WHERE node_id IN (?, ?) ORDER BY node_id",
-        )
-        .all(A, B),
-    ).toEqual([{ state: "leaving" }, { state: "leaving" }]);
-  });
-
-  it("refuses a retired laptop's token on the agent routes and its live connection", async () => {
-    const { post, db, sqlite } = laptopSetup();
-    sqlite
-      .prepare("UPDATE nodes SET agent_token_hash = ? WHERE id = ?")
-      .run(await sha256("laptop-token"), L);
-    const env = {
-      DB: db,
-      PUBLIC_ORIGIN: "https://kry.example.test",
-      FLEET: {
-        idFromName: (name: string) => ({ name }),
-        get: () => ({ fetch: async () => new Response("from hub") }),
-      },
-    } as unknown as Env;
-    const agent = (path: string, headers: Record<string, string> = {}) =>
-      app.request(
-        `https://kry.example.test${path}`,
-        { headers: { authorization: "Bearer laptop-token", ...headers } },
-        env,
-      );
-    const stream = () =>
-      agent("/api/agent/stream", {
-        upgrade: "websocket",
-        "user-agent": "kry-agent/0.7.24",
-      });
-    await post(linkedOf(1, servers()));
-    await post(linkedOf(2, [...servers(), laptopMember()]));
-    expect((await agent("/api/agent/held")).status).toBe(200);
-    expect(await (await stream()).text()).toBe("from hub");
-    expect(
-      (await post(linkedOf(3, servers(), { blocked: [key(7)] }))).status,
-    ).toBe(200);
-    expect((await agent("/api/agent/held")).status).toBe(401);
-    expect((await stream()).status).toBe(401);
-  });
-
-  it("refuses a laptop listed as a server, a server listed as a laptop, and a laptop beside an old agent", async () => {
-    const { post } = laptopSetup();
-    expect((await post(linkedOf(1, servers()))).status).toBe(200);
-    const { kind: _, ...asServer } = laptopMember();
-    const wrong = await post(
-      linkedOf(2, [...servers(), { ...asServer, nat: false }]),
-    );
-    expect(wrong.status).toBe(422);
-    expect(await json(wrong)).toMatchObject({ code: "WRONG_KIND" });
-    const server = await post(
-      linkedOf(2, [
-        { ...member(A, "10.88.0.1"), kind: "laptop" },
-        member(B, "10.88.0.2"),
-      ]),
-    );
-    expect(await json(server)).toMatchObject({ code: "WRONG_KIND" });
-    const old = laptopSetup("0.7.23");
-    expect((await old.post(linkedOf(1, servers()))).status).toBe(200);
-    const refused = await old.post(linkedOf(2, [...servers(), laptopMember()]));
-    expect(refused.status).toBe(422);
-    expect(await json(refused)).toEqual({
-      code: "AGENT_TOO_OLD",
-      message: "Update vps-1 to agent 0.7.24 first.",
-    });
-  });
-
-  it("the network view lists laptops with their state, version and last sight", async () => {
-    const { post, call } = laptopSetup();
-    await post(linkedOf(1, servers()));
-    const waiting = (await json(call("GET", "/api/network"))).laptops;
-    expect(waiting).toMatchObject([
       {
-        nodeId: L,
-        name: "laptop-1",
-        address: null,
-        state: "waiting",
-        version: "0.7.24",
-        lastSeen: "2026-11-15T08:00:00Z",
-        sealKey: "seal-laptop-1",
-        trust: { version: 1 },
-        applied: null,
+        change: "Reject server-3's request to join",
+        nodes: JSON.stringify([S3]),
       },
+      { change: "Ask server-3 to join again", nodes: JSON.stringify([S3]) },
     ]);
-    await post(linkedOf(2, [...servers(), laptopMember()]));
-    expect((await json(call("GET", "/api/network"))).laptops).toMatchObject([
-      { nodeId: L, address: "10.88.0.3", state: "in", applied: null },
+    expect(hub.calls.filter((entry) => entry.path === "/announce")).toEqual([
+      { path: "/announce", body: { topics: ["network", "fleet", "history"] } },
+      { path: "/announce", body: { topics: ["network", "fleet", "history"] } },
     ]);
+    expect(
+      (await send("POST", `/api/network/requests/${S1}/again`)).status,
+    ).toBe(404);
+  });
+});
+
+describe("a request that changed meanwhile", () => {
+  it("is refused and logs nothing", async () => {
+    const harness = await network();
+    await machine(harness.db, S3, { state: "rejected" });
+    harness.env.DB = stale(
+      harness.db,
+      "SELECT n.name, m.state FROM nodes n JOIN network_members",
+      { name: "server-3", state: "requested" },
+    );
+    expect(
+      await refusal(
+        await harness.send("POST", `/api/network/requests/${S3}/reject`),
+      ),
+    ).toMatchObject({ status: 409, code: "NOT_REQUESTED" });
+    expect(
+      await harness.db
+        .prepare("SELECT COUNT(*) AS n FROM network_changes")
+        .first("n"),
+    ).toBe(0);
+    expect(harness.hub.calls).toEqual([]);
+  });
+});
+
+describe("GET /api/network/changes", () => {
+  it("lists the newest changes first, at most the limit", async () => {
+    const { db, call } = await network();
+    for (const [id, at] of [
+      ["c1", "2026-11-22T01:00:00.000Z"],
+      ["c2", "2026-11-22T03:00:00.000Z"],
+      ["c3", "2026-11-22T02:00:00.000Z"],
+    ]) {
+      await db
+        .prepare(
+          "INSERT INTO network_changes (id, at, change, nodes) VALUES (?1, ?2, 'Change', '[]')",
+        )
+        .bind(id, at)
+        .run();
+    }
+    const changes = (await (
+      await call("/api/network/changes?limit=2")
+    ).json()) as { id: string }[];
+    expect(changes).toEqual([
+      {
+        id: "c2",
+        at: "2026-11-22T03:00:00.000Z",
+        change: "Change",
+        detail: null,
+        nodes: [],
+      },
+      expect.objectContaining({ id: "c3" }),
+    ]);
+  });
+});
+
+describe("GET /api/network/paths", () => {
+  it("GET /api/network/paths lists every pair and needs the owner session", async () => {
+    const { call, hub } = testEnv();
+    hub.paths = [
+      { a: S1, b: S2, state: "direct", via: null },
+      { a: S1, b: S3, state: "relay", via: S2 },
+    ];
+    const response = await call("/api/network/paths");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ paths: hub.paths });
+    expect(hub.calls.map((one) => one.path)).toEqual(["/paths"]);
+    const guarded = testEnv({
+      ACCESS_TEAM_DOMAIN: "team.example.test",
+      ACCESS_AUD: "dashboard",
+    });
+    expect((await guarded.call("/api/network/paths")).status).toBe(401);
+    expect(guarded.hub.calls).toEqual([]);
   });
 });

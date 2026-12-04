@@ -15,10 +15,10 @@ const (
 	hostsEnd   = "# END krynodes-network"
 )
 
-var notLabel = regexp.MustCompile(`[^a-z0-9]+`)
+var notLabel = regexp.MustCompile(`[^A-Za-z0-9]+`)
 
 func DNSName(name string) string {
-	label := strings.Trim(notLabel.ReplaceAllString(strings.ToLower(name), "-"), "-")
+	label := strings.ToLower(strings.Trim(notLabel.ReplaceAllString(name, "-"), "-"))
 	if len(label) > 63 {
 		label = strings.TrimRight(label[:63], "-")
 	}
@@ -28,7 +28,7 @@ func DNSName(name string) string {
 	return label
 }
 
-func Render(document Document, self Member, private string, psk map[string]string, meetings map[string]string, exit6 bool) string {
+func Render(document Document, self Member, private string, psk map[string]string, meetings map[string]string, exit6 bool, paths map[string]string) string {
 	mtu := document.MTU
 	if self.MTU != nil {
 		mtu = *self.MTU
@@ -48,17 +48,26 @@ func Render(document Document, self Member, private string, psk map[string]strin
 			allowed = append(allowed, Address6(peer.Address)+"/128")
 		}
 		fmt.Fprintf(&config, "\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nAllowedIPs = %s\n", peer.Key, psk[peer.Node], strings.Join(allowed, ", "))
-		switch {
-		case peer.IsLaptop() && self.NAT:
-			if endpoint, ok := RelayEndpoint(document, meetings[peer.Node], peer.Node, self.Node); ok {
-				fmt.Fprintf(&config, "Endpoint = %s\n", endpoint)
-			}
-		case !peer.IsLaptop() && !peer.NAT && peer.Endpoint != nil:
-			fmt.Fprintf(&config, "Endpoint = %s\n", *peer.Endpoint)
+		endpoint, ok := SignedEndpoint(document, self, peer, meetings)
+		if override := paths[peer.Node]; override != "" {
+			endpoint, ok = override, true
+		}
+		if ok {
+			fmt.Fprintf(&config, "Endpoint = %s\n", endpoint)
 		}
 		fmt.Fprintf(&config, "PersistentKeepalive = %d\n", Keepalive)
 	}
 	return config.String()
+}
+
+func SignedEndpoint(document Document, self, peer Member, meetings map[string]string) (string, bool) {
+	switch {
+	case peer.IsLaptop() && self.NAT:
+		return RelayEndpoint(document, meetings[peer.Node], peer.Node, self.Node)
+	case !peer.IsLaptop() && !peer.NAT && peer.Endpoint != nil:
+		return *peer.Endpoint, true
+	}
+	return "", false
 }
 
 func quickOnly(line string) bool {

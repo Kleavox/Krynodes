@@ -11,16 +11,21 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 )
 
-const info = "krynodes-seal-v1"
+const (
+	info         = "krynodes-seal-v1"
+	fromNodeInfo = "krynodes-seal-from-node-v1"
+)
 
-var encoding = base64.RawURLEncoding
+var (
+	encoding            = base64.RawURLEncoding
+	errInvalidRecipient = errors.New("the recipient key is not valid")
+)
 
 type envelope struct {
 	V   int    `json:"v"`
@@ -76,23 +81,49 @@ func Load(dir string) (*ecdh.PrivateKey, error) {
 	return key, nil
 }
 
+func Read(dir string) (*ecdh.PrivateKey, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, "seal.key"))
+	if err != nil {
+		return nil, err
+	}
+	return ecdh.P256().NewPrivateKey(raw)
+}
+
 func Public(key *ecdh.PrivateKey) string {
 	return encoding.EncodeToString(key.PublicKey().Bytes())
 }
 
-func Seal(public string, plaintext []byte) (string, error) {
-	return sealWith(nil, public, plaintext)
-}
-
-func SealFrom(sender *ecdh.PrivateKey, public string, plaintext []byte) (string, error) {
-	if sender == nil {
-		return "", errors.New("seal key: no sender")
+func recipientKey(recipient string) (*ecdh.PublicKey, []byte, error) {
+	raw, err := encoding.DecodeString(recipient)
+	if err != nil {
+		return nil, nil, errInvalidRecipient
 	}
-	return sealWith(sender, public, plaintext)
+	public, err := ecdh.P256().NewPublicKey(raw)
+	if err != nil || encoding.EncodeToString(raw) != recipient {
+		return nil, nil, errInvalidRecipient
+	}
+	return public, raw, nil
 }
 
-func sealWith(sender *ecdh.PrivateKey, public string, plaintext []byte) (string, error) {
-	recipient, err := parsePublic(public)
+func ValidRecipient(recipient string) bool {
+	_, _, err := recipientKey(recipient)
+	return err == nil
+}
+
+func derive(ikm, salt []byte, label string) (cipher.AEAD, error) {
+	secret, err := hkdf.Key(sha256.New, ikm, salt, label, 32)
+	if err != nil {
+		return nil, err
+	}
+	block, err := aes.NewCipher(secret)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+func SealFrom(node *ecdh.PrivateKey, recipient string, plaintext []byte) (string, error) {
+	public, raw, err := recipientKey(recipient)
 	if err != nil {
 		return "", err
 	}
@@ -100,117 +131,74 @@ func sealWith(sender *ecdh.PrivateKey, public string, plaintext []byte) (string,
 	if err != nil {
 		return "", err
 	}
-	shared, err := ephemeral.ECDH(recipient)
+	toEphemeral, err := ephemeral.ECDH(public)
 	if err != nil {
 		return "", err
 	}
-	version := 1
-	if sender != nil {
-		proof, err := sender.ECDH(recipient)
-		if err != nil {
-			return "", err
-		}
-		shared, version = append(shared, proof...), 2
+	toNode, err := node.ECDH(public)
+	if err != nil {
+		return "", err
 	}
 	epk := ephemeral.PublicKey().Bytes()
-	aead, err := cipherFor(shared, epk, recipient.Bytes())
+	aead, err := derive(slices.Concat(toEphemeral, toNode), slices.Concat(epk, node.PublicKey().Bytes(), raw), fromNodeInfo)
 	if err != nil {
 		return "", err
 	}
 	iv := make([]byte, aead.NonceSize())
-	rand.Read(iv)
-	body, err := json.Marshal(envelope{V: version, EPK: encoding.EncodeToString(epk), IV: encoding.EncodeToString(iv), CT: encoding.EncodeToString(aead.Seal(nil, iv, plaintext, nil))})
+	if _, err := io.ReadFull(rand.Reader, iv); err != nil {
+		return "", err
+	}
+	body, err := json.Marshal(envelope{
+		V:   2,
+		EPK: encoding.EncodeToString(epk),
+		IV:  encoding.EncodeToString(iv),
+		CT:  encoding.EncodeToString(aead.Seal(nil, iv, plaintext, nil)),
+	})
 	if err != nil {
 		return "", err
 	}
 	return encoding.EncodeToString(body), nil
 }
 
-func parsePublic(public string) (*ecdh.PublicKey, error) {
-	raw, err := encoding.DecodeString(public)
-	if err != nil {
-		return nil, fmt.Errorf("seal key: %w", err)
-	}
-	key, err := ecdh.P256().NewPublicKey(raw)
-	if err != nil {
-		return nil, fmt.Errorf("seal key: %w", err)
-	}
-	return key, nil
-}
-
 func Open(key *ecdh.PrivateKey, sealed string) ([]byte, error) {
-	return openWith(key, nil, sealed)
-}
-
-func OpenFrom(key *ecdh.PrivateKey, sender, sealed string) ([]byte, error) {
-	from, err := parsePublic(sender)
-	if err != nil {
-		return nil, err
-	}
-	return openWith(key, from, sealed)
-}
-
-func openWith(key *ecdh.PrivateKey, sender *ecdh.PublicKey, sealed string) ([]byte, error) {
-	version := 1
-	if sender != nil {
-		version = 2
-	}
+	invalid := errors.New("the sealed message is not valid")
 	body, err := encoding.DecodeString(sealed)
 	if err != nil {
-		return nil, errors.New("the sealed message is not valid")
+		return nil, invalid
 	}
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	var message envelope
-	if err := decoder.Decode(&message); err != nil || message.V != version {
-		return nil, errors.New("the sealed message is not valid")
+	if err := decoder.Decode(&message); err != nil || message.V != 1 {
+		return nil, invalid
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("the sealed message is not valid")
+		return nil, invalid
 	}
 	epk, err := encoding.DecodeString(message.EPK)
 	if err != nil {
-		return nil, errors.New("the sealed message is not valid")
+		return nil, invalid
 	}
 	ephemeral, err := ecdh.P256().NewPublicKey(epk)
 	if err != nil {
-		return nil, errors.New("the sealed message is not valid")
+		return nil, invalid
 	}
 	shared, err := key.ECDH(ephemeral)
 	if err != nil {
 		return nil, err
 	}
-	if sender != nil {
-		proof, err := key.ECDH(sender)
-		if err != nil {
-			return nil, err
-		}
-		shared = append(shared, proof...)
-	}
-	aead, err := cipherFor(shared, epk, key.PublicKey().Bytes())
+	aead, err := derive(shared, slices.Concat(epk, key.PublicKey().Bytes()), info)
 	if err != nil {
 		return nil, err
 	}
 	iv, ivErr := encoding.DecodeString(message.IV)
 	ct, ctErr := encoding.DecodeString(message.CT)
 	if ivErr != nil || ctErr != nil || len(iv) != aead.NonceSize() {
-		return nil, errors.New("the sealed message is not valid")
+		return nil, invalid
 	}
 	plaintext, err := aead.Open(nil, iv, ct, nil)
 	if err != nil {
 		return nil, errors.New("the sealed message is not for this server")
 	}
 	return plaintext, nil
-}
-
-func cipherFor(shared, epk, recipient []byte) (cipher.AEAD, error) {
-	key, err := hkdf.Key(sha256.New, shared, append(slices.Clone(epk), recipient...), info, 32)
-	if err != nil {
-		return nil, err
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
 }

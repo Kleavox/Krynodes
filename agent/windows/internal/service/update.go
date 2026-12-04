@@ -18,11 +18,10 @@ import (
 )
 
 const (
-	releaseFile = "krynodes-windows-amd64.exe"
-	stagedName  = "krynodes.new.exe"
-	oldName     = "krynodes.old.exe"
-	updateNote  = "update-note.txt"
-	settle      = 20 * time.Second
+	stagedName = "krynodes.new.exe"
+	oldName    = "krynodes.old.exe"
+	updateNote = "update-note.txt"
+	settle     = 20 * time.Second
 )
 
 var (
@@ -49,6 +48,10 @@ func LatestFrom(location string) (string, bool) {
 	return match[1], true
 }
 
+func releaseFile(version string) string {
+	return "krynodes-" + version + "-windows-amd64.exe"
+}
+
 func ReleaseURL(version, name string) string {
 	return fmt.Sprintf("%s/agent-v%s/%s", strings.TrimRight(update.DefaultBase, "/"), version, name)
 }
@@ -65,7 +68,7 @@ func (r Release) Update(ctx context.Context) (string, error) {
 	if !newer {
 		return "", ErrUpToDate
 	}
-	url := ReleaseURL(latest, releaseFile)
+	url := ReleaseURL(latest, releaseFile(latest))
 	binary, err := r.Fetch(ctx, url)
 	if err != nil {
 		return "", err

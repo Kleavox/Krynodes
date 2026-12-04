@@ -123,17 +123,24 @@ func TestProbeArgsAreLimited(t *testing.T) {
 }
 
 func TestPrepareAndTestArgsAreLimited(t *testing.T) {
-	if network, port, err := PrepareArgs(map[string]string{"range": "10.88.3.0/24", "port": "51821"}); err != nil || network != "10.88.3.0/24" || port != 51821 {
-		t.Fatalf("%s %d %v", network, port, err)
+	if network, port, parent, err := PrepareArgs(map[string]string{"range": "10.88.3.0/24", "port": "51821"}); err != nil || network != "10.88.3.0/24" || port != 51821 || parent != "" {
+		t.Fatalf("%s %d %q %v", network, port, parent, err)
+	}
+	base := BodyHash([]byte("the document the browser builds on"))
+	if _, _, parent, err := PrepareArgs(map[string]string{"range": "10.88.3.0/24", "port": "51821", "parent": base}); err != nil || parent != base {
+		t.Fatalf("%q %v", parent, err)
 	}
 	for _, args := range []map[string]string{
+		{"range": "10.88.0.0/24", "port": "51820", "parent": ""},
+		{"range": "10.88.0.0/24", "port": "51820", "parent": "not a hash"},
+		{"range": "10.88.0.0/24", "port": "51820", "other": base},
 		{"range": "10.0.0.0/24", "port": "51820"},
 		{"range": "10.88.0.0/16", "port": "51820"},
 		{"range": "10.88.0.5/24", "port": "51820"},
 		{"range": "10.88.0.0/24", "port": "53"},
 		{"range": "10.88.0.0/24"},
 	} {
-		if _, _, err := PrepareArgs(args); err == nil {
+		if _, _, _, err := PrepareArgs(args); err == nil {
 			t.Errorf("%v was accepted", args)
 		}
 	}

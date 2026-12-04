@@ -31,7 +31,7 @@ import (
 const (
 	adapterName = "Krynodes"
 	ruleName    = "Krynodes tunnel: refuse inbound"
-	nrptKey     = `SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig\Krynodes`
+	nrptRoot    = `SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig`
 	defaultMTU  = 1420
 )
 
@@ -61,6 +61,7 @@ type Tunnel struct {
 	pins      []Route
 	dns       []netip.Addr
 	policy    *Policy
+	names     *Policy
 	rule      string
 	warnings  []string
 }
@@ -181,7 +182,24 @@ func (t *Tunnel) sync() error {
 		refused = "IPv6 is off on the Krynodes adapter but on for this laptop's network, so the exit node stays off."
 	}
 	t.warn(firewall, refused)
-	return errors.Join(t.route(luid, plan, six), held)
+	return errors.Join(t.route(luid, plan, six), t.keepNames(), held)
+}
+
+func (t *Tunnel) keepNames() error {
+	write, remove := namesStep(t.config.Address, t.addresses, t.names)
+	if remove {
+		if err := RemoveNames(); err != nil {
+			return err
+		}
+		t.names = nil
+	}
+	if write != nil {
+		if err := writeNRPT(namesName, *write); err != nil {
+			return fmt.Errorf("send .kry names to this laptop's resolver: %w", err)
+		}
+		t.names = write
+	}
+	return nil
 }
 
 func (t *Tunnel) forget() {
@@ -306,7 +324,7 @@ func (t *Tunnel) route(luid winipcfg.LUID, plan Plan, six bool) error {
 	policy, on := NRPT(plan)
 	switch {
 	case on && (t.policy == nil || !reflect.DeepEqual(*t.policy, policy)):
-		if err := writeNRPT(policy); err != nil {
+		if err := writeNRPT(nrptName, policy); err != nil {
 			return fmt.Errorf("send every name to the exit's DNS: %w", err)
 		}
 		t.policy = &policy
@@ -315,6 +333,24 @@ func (t *Tunnel) route(luid winipcfg.LUID, plan Plan, six bool) error {
 			return err
 		}
 		t.policy = nil
+	}
+	if !on {
+		return nil
+	}
+	existing, err := readNRPT()
+	if err != nil {
+		return fmt.Errorf("read the other DNS rules: %w", err)
+	}
+	write, remove := nrptChanges(true, existing)
+	for _, key := range remove {
+		if err := deleteNRPT(key); err != nil {
+			return err
+		}
+	}
+	for _, rule := range write {
+		if err := writeNRPT(rule.Key, rule.Policy); err != nil {
+			return fmt.Errorf("keep another VPN's names on its DNS: %w", err)
+		}
 	}
 	return nil
 }
@@ -388,6 +424,10 @@ func (t *Tunnel) down() {
 		}
 		t.policy = nil
 	}
+	if err := RemoveNames(); err != nil {
+		log.Printf("tunnel down: %v", err)
+	}
+	t.names = nil
 	if t.rule != "" {
 		if err := RemoveFirewall(); err != nil {
 			log.Printf("tunnel down: %v", err)
@@ -570,8 +610,36 @@ func firewallWarning() string {
 	return ""
 }
 
-func writeNRPT(policy Policy) error {
-	key, _, err := registry.CreateKey(registry.LOCAL_MACHINE, nrptKey, registry.SET_VALUE)
+func readNRPT() ([]nrptRule, error) {
+	root, err := registry.OpenKey(registry.LOCAL_MACHINE, nrptRoot, registry.ENUMERATE_SUB_KEYS)
+	if errors.Is(err, registry.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	names, err := root.ReadSubKeyNames(-1)
+	if err != nil {
+		return nil, err
+	}
+	var rules []nrptRule
+	for _, name := range names {
+		key, err := registry.OpenKey(root, name, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		rule := nrptRule{Key: name}
+		rule.Name, _, _ = key.GetStringsValue("Name")
+		rule.Servers, _, _ = key.GetStringValue("GenericDNSServers")
+		key.Close()
+		rules = append(rules, rule)
+	}
+	return rules, nil
+}
+
+func writeNRPT(name string, policy Policy) error {
+	key, _, err := registry.CreateKey(registry.LOCAL_MACHINE, nrptRoot+`\`+name, registry.SET_VALUE)
 	if err != nil {
 		return err
 	}
@@ -593,13 +661,32 @@ func writeNRPT(policy Policy) error {
 	return nil
 }
 
-func RemoveNRPT() error {
-	err := registry.DeleteKey(registry.LOCAL_MACHINE, nrptKey)
+func deleteNRPT(name string) error {
+	err := registry.DeleteKey(registry.LOCAL_MACHINE, nrptRoot+`\`+name)
 	if err != nil && !errors.Is(err, registry.ErrNotExist) {
-		return fmt.Errorf("remove the exit's DNS rule: %w", err)
+		return fmt.Errorf("remove the DNS rule %q: %w", name, err)
 	}
-	flushResolver.Call()
+	if err == nil {
+		flushResolver.Call()
+	}
 	return nil
+}
+
+func RemoveNames() error {
+	return deleteNRPT(namesName)
+}
+
+func RemoveNRPT() error {
+	failed := []error{deleteNRPT(nrptName)}
+	existing, err := readNRPT()
+	if err != nil {
+		failed = append(failed, fmt.Errorf("read the other DNS rules: %w", err))
+	}
+	_, remove := nrptChanges(false, existing)
+	for _, name := range remove {
+		failed = append(failed, deleteNRPT(name))
+	}
+	return errors.Join(failed...)
 }
 
 func Ping(address string, timeout time.Duration) (time.Duration, bool) {

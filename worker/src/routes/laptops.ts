@@ -1,80 +1,53 @@
-import type { MiddlewareHandler } from "hono";
+import { readAgentRelease } from "../agent/releases";
+import type { KrynodesApp } from "../env";
+import { announce, dropNode } from "../fleet/client";
+import { createEnrollment, DOWNLOADS } from "./enrollments";
+import { agentOrigin, networkMember } from "./shared";
 
-import { randomToken, sha256 } from "../lib/crypto";
-import { liveRange, readNetwork } from "../network/document";
-import { agentOrigin, type KrynodesApp, type KrynodesEnv } from "./shared";
-
-const LAPTOP_CODE_MS = 10 * 60_000;
-
-const LAPTOP_SETUP = JSON.stringify({ laptop: true });
-
-export function registerLaptopRoutes(
-  app: KrynodesApp,
-  requireOperator: MiddlewareHandler<KrynodesEnv>,
-): void {
-  app.post("/api/laptops", requireOperator, async (context) => {
-    const db = context.env.DB;
-    const owner = context.get("identity").id;
-    if (!liveRange(await readNetwork(db, owner))) {
+export function registerLaptopRoutes(app: KrynodesApp): void {
+  app.post("/api/laptops", async (context) => {
+    const { version } = await readAgentRelease(context.env.DB);
+    if (!version) {
       return context.json(
-        { code: "NO_NETWORK", message: "Create the private network first." },
+        {
+          code: "NO_RELEASE",
+          message:
+            "Krynodes has not found an agent release yet. Check for one, then add the laptop.",
+        },
         409,
       );
     }
-    const code = randomToken();
-    const expiresAt = new Date(Date.now() + LAPTOP_CODE_MS).toISOString();
-    await db
-      .prepare(
-        `INSERT INTO enrollment_tokens (id, owner_user_id, token_hash, expires_at, setup)
-         VALUES (?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        crypto.randomUUID(),
-        owner,
-        await sha256(code),
-        expiresAt,
-        LAPTOP_SETUP,
-      )
-      .run();
+    const created = await createEnrollment(context, "laptop");
+    if (created instanceof Response) return created;
     return context.json(
       {
-        code,
-        expiresAt,
+        code: created.token,
+        expiresAt: created.expiresAt,
         origin: context.env.PUBLIC_ORIGIN,
         endpoint: agentOrigin(context.env),
+        download: `${DOWNLOADS}/agent-v${version}/krynodes-${version}-windows-amd64.exe`,
       },
       201,
     );
   });
 
-  app.delete("/api/laptops/:id", requireOperator, async (context) => {
+  app.delete("/api/laptops/:id", async (context) => {
     const db = context.env.DB;
     const id = context.req.param("id");
     const laptop = await db
-      .prepare(
-        `SELECT n.name, m.state FROM nodes n
-         LEFT JOIN network_members m ON m.node_id = n.id
-         WHERE n.id = ? AND n.owner_user_id = ? AND n.kind = 'laptop'`,
-      )
-      .bind(id, context.get("identity").id)
-      .first<{ name: string; state: string | null }>();
+      .prepare("SELECT name FROM nodes WHERE id = ? AND kind = 'laptop'")
+      .bind(id)
+      .first<{ name: string }>();
     if (!laptop) return context.json({ code: "NOT_FOUND" }, 404);
-    if (laptop.state === "in") {
-      return context.json(
-        {
-          code: "NETWORK_MEMBER",
-          message: `Remove ${laptop.name} from the private network first.`,
-        },
-        409,
-      );
-    }
-    await db
+    const deleted = await db
       .prepare(
-        `DELETE FROM nodes WHERE id = ?1
-           AND NOT EXISTS (SELECT 1 FROM network_members WHERE node_id = ?1 AND state = 'in')`,
+        "DELETE FROM nodes WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM network_members WHERE node_id = ?1 AND state = 'in')",
       )
       .bind(id)
       .run();
-    return context.body(null, 204);
+    if (!deleted.meta.changes) return networkMember(context, laptop.name);
+    await dropNode(context.env, id);
+    await announce(context.env, ["fleet", "network"]);
+    return context.json({ removed: true });
   });
 }

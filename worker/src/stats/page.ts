@@ -1,13 +1,5 @@
 import { escapeHtml } from "../lib/mail";
-import type {
-  DayBar,
-  LongInfo,
-  RecentInfo,
-  Service,
-  ServiceState,
-  SlotBar,
-  StatusView,
-} from "./data";
+import type { Bar, Service, ServiceState, StatusView, Summary } from "./data";
 
 const STATE_LABEL: Record<ServiceState, string> = {
   up: "Up",
@@ -94,15 +86,14 @@ h1{margin:0;font-size:24px;font-weight:600;letter-spacing:-0.01em}
 .banner-down{color:var(--down);border-color:rgba(237,116,119,.45)}
 .banner-nodata{color:var(--muted)}
 h2{margin:40px 0 12px;font:500 13px/1.4 ${MONO};color:var(--muted)}
-.services,.incidents{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:10px;background:var(--card)}
+.services{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:10px;background:var(--card)}
 .service{padding:16px}
-.service+.service,.incidents>li+li{border-top:1px solid var(--border)}
+.service+.service{border-top:1px solid var(--border)}
 .head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .name{min-width:0}
 h3{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}
 .note{margin:2px 0 0;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
 .meta{display:flex;flex:none;align-items:center;gap:8px}
-.latency{font:12px/1 ${MONO};color:var(--muted)}
 .state{flex:none;padding:5px 8px;border:1px solid var(--border);border-radius:999px;font:500 12px/1 ${MONO}}
 .state-up{color:var(--up)}
 .state-down{color:var(--down);border-color:rgba(237,116,119,.45)}
@@ -132,21 +123,10 @@ h3{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}
 .bar-up{background:rgba(93,203,154,.85)}
 .bar-partial{background:var(--partial)}
 .bar-down{background:var(--down)}
-.bar-none,.bar-nodata{background:var(--border)}
+.bar-nodata,.bar-paused{background:var(--border)}
 .legend{display:flex;justify-content:space-between;gap:8px;margin-top:6px;font:11px/1.4 ${MONO};color:var(--muted)}
 .narrow{display:none}
 .basis{margin:8px 0 0;color:var(--muted);font-size:12px}
-.incidents>li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:12px 16px}
-.incident-name{font-weight:500;overflow-wrap:anywhere}
-.incident-time{grid-column:1;color:var(--muted);font:12px/1.4 ${MONO}}
-.incident-open,.incident-resolved{grid-column:2;grid-row:1/3;align-self:center;font:12px/1.4 ${MONO};text-align:right}
-.incident-open{color:var(--down)}
-.incident-resolved{color:var(--muted)}
-.updates{grid-column:1/3;list-style:none;margin:8px 0 0;padding:0 0 0 12px;border-left:2px solid var(--border)}
-.update{padding:4px 0;font-size:14px;overflow-wrap:anywhere}
-.update-status{font-weight:600}
-.update-time{color:var(--muted);font:12px/1.4 ${MONO}}
-.empty{margin:0;padding:16px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--muted)}
 footer{margin-top:40px;color:var(--muted);font:12px/1.5 ${MONO}}
 .paused{margin:16px 0 0;padding:14px 16px;border:1px solid rgba(139,123,255,.45);border-radius:10px;background:var(--card)}
 .paused p{margin:0;color:var(--muted);font-size:14px}
@@ -187,6 +167,15 @@ export function banner(services: Service[]): {
   ) {
     return { text: "No Recent Data", tone: "nodata" };
   }
+  const silent = services.filter(
+    (service) => service.state === "nodata",
+  ).length;
+  if (silent > 0) {
+    return {
+      text: `${silent} ${silent === 1 ? "service has" : "services have"} no recent data`,
+      tone: "nodata",
+    };
+  }
   return { text: "All Systems Operational", tone: "up" };
 }
 
@@ -196,41 +185,52 @@ function uptimeText(value: number | null): string {
     : `${(Math.floor(value * 100) / 100).toFixed(2)}%`;
 }
 
-function dayTip(day: DayBar): string {
-  const date = weekday(day.start);
-  if (day.state === "none") return `${date} · Not Monitored Yet`;
-  if (day.state === "up") return `${date} · No Incidents`;
-  return `${date} · Down ${formatDuration(day.downMs)}`;
+function barText(bar: Bar): string {
+  if (bar.state === "nodata") return "No Data";
+  if (bar.state === "paused") return "Paused";
+  if (bar.state === "up") return "Up";
+  return `Down ${formatDuration(bar.downMs)}`;
 }
 
-function slotTip(slot: SlotBar, now: number, c: Clock): string {
-  const span = `${c.when(slot.start, now)}–${c.clock(slot.start + 30 * 60_000)}${c.zone}`;
-  if (slot.state === "none") return `${span} · Not Monitored Yet`;
-  if (slot.state === "nodata") return `${span} · No Data`;
-  if (slot.state === "up") return `${span} · Up`;
-  return `${span} · Down ${slot.down} of ${slot.up + slot.down}`;
+function dayTip(day: Bar): string {
+  return `${weekday(day.start)} · ${barText(day)}`;
 }
 
-function recentTip(info: RecentInfo, now: number, c: Clock): string {
-  const since = `Since ${c.when(info.since, now)}${c.zone}`;
-  if (info.total === 0) return `${since}\nNo Reports Yet`;
-  return [
-    since,
-    `${info.up} of ${info.total} reports up`,
-    info.lastDown === null
-      ? "No Downtime Recorded"
-      : `Last Down ${c.when(info.lastDown, now)}${c.zone}`,
-  ].join("\n");
+function hourTip(hour: Bar, now: number, c: Clock): string {
+  return `${c.when(hour.start, now)}–${c.clock(hour.start + 3_600_000)}${c.zone} · ${barText(hour)}`;
 }
 
-function longTip(info: LongInfo, c: Clock): string {
-  const since = `Since ${weekday(info.since)}`;
+function summaryTip(
+  info: Summary,
+  value: number | null,
+  since: string,
+  last: (ms: number) => string,
+): string {
+  if (value === null) return `${since}\nNo Data Yet`;
   if (info.lastDown === null) return `${since}\nNo Downtime Recorded`;
   return [
     since,
-    `${info.incidents} ${info.incidents === 1 ? "incident" : "incidents"}, down ${formatDuration(info.downMs)}`,
-    `Last Down ${c.weekday(info.lastDown)} ${c.clock(info.lastDown)}${c.zone}`,
+    `Down ${formatDuration(info.downMs)}`,
+    `Last Down ${last(info.lastDown)}`,
   ].join("\n");
+}
+
+function recentTip(service: Service, now: number, c: Clock): string {
+  return summaryTip(
+    service.recentInfo,
+    service.recentUptime,
+    `Since ${c.when(service.recentInfo.since, now)}${c.zone}`,
+    (ms) => `${c.when(ms, now)}${c.zone}`,
+  );
+}
+
+function longTip(service: Service, c: Clock): string {
+  return summaryTip(
+    service.longInfo,
+    service.uptime,
+    `Since ${weekday(service.longInfo.since)}`,
+    (ms) => `${c.weekday(ms)} ${c.clock(ms)}${c.zone}`,
+  );
 }
 
 function tips(tip: (c: Clock) => string): string {
@@ -248,10 +248,10 @@ function bar(state: string, tip: (c: Clock) => string): string {
 }
 
 function serviceItem(service: Service, now: number): string {
-  const daySummary = `${service.name}: ${uptimeText(service.recentUptime)} of reports up over 24 hours`;
+  const daySummary = `${service.name}: ${uptimeText(service.recentUptime)} uptime over 24 hours`;
   const longSummary = `${service.name}: ${uptimeText(service.uptime)} uptime over 90 days`;
-  const slots = service.recent
-    .map((slot) => bar(slot.state, (c) => slotTip(slot, now, c)))
+  const hours = service.recent
+    .map((hour) => bar(hour.state, (c) => hourTip(hour, now, c)))
     .join("");
   const days = service.days
     .map((day) => bar(day.state, () => dayTip(day)))
@@ -259,49 +259,13 @@ function serviceItem(service: Service, now: number): string {
   return `<li class="service">
 <div class="head"><div class="name"><h3>${escapeHtml(service.name)}</h3>${
     service.note ? `<p class="note">${escapeHtml(service.note)}</p>` : ""
-  }</div><div class="meta">${
-    service.state === "up" && service.latencyMs !== null
-      ? `<span class="latency">${service.latencyMs} ms</span>`
-      : ""
-  }<span class="state state-${service.state}">${STATE_LABEL[service.state]}</span></div></div>
-<div class="view view-day"><div class="bars" role="img" aria-label="${escapeHtml(daySummary)}">${slots}</div>
-<div class="legend"><span>24 hours ago</span>${uptimeTip(service.recentUptime, (c) => recentTip(service.recentInfo, now, c))}<span>Now</span></div></div>
+  }</div><div class="meta"><span class="state state-${service.state}">${STATE_LABEL[service.state]}</span></div></div>
+<div class="view view-day"><div class="bars" role="img" aria-label="${escapeHtml(daySummary)}">${hours}</div>
+<div class="legend"><span>24 hours ago</span>${uptimeTip(service.recentUptime, (c) => recentTip(service, now, c))}<span>Now</span></div></div>
 <div class="view view-90"><div class="bars" role="img" aria-label="${escapeHtml(longSummary)}">${days}</div>
-<div class="legend"><span><span class="wide">90 days ago</span><span class="narrow">30 days ago</span></span>${uptimeTip(service.uptime, (c) => longTip(service.longInfo, c))}<span>Today</span></div></div>
+<div class="legend"><span><span class="wide">90 days ago</span><span class="narrow">30 days ago</span></span>${uptimeTip(service.uptime, (c) => longTip(service, c))}<span>Today</span></div></div>
 </li>`;
 }
-
-function incidentList(view: StatusView, now: number): string {
-  if (view.incidents.length === 0) {
-    return `<p class="empty">No incidents in the last 30 days.</p>`;
-  }
-  const items = view.incidents
-    .map((incident) => {
-      const outcome =
-        incident.resolvedAt === null
-          ? `<span class="incident-open">Ongoing for ${formatDuration(now - incident.startedAt)}</span>`
-          : `<span class="incident-resolved">Resolved after ${formatDuration(incident.resolvedAt - incident.startedAt)}</span>`;
-      const said =
-        incident.updates.length === 0
-          ? ""
-          : `<ol class="updates">${incident.updates
-              .map(
-                (update) =>
-                  `<li class="update"><span class="update-status">${UPDATE_LABEL[update.status] ?? "Update"}</span> ${escapeHtml(update.message)} <span class="update-time">${moment(update.at)}</span></li>`,
-              )
-              .join("")}</ol>`;
-      return `<li><span class="incident-name">${escapeHtml(incident.name)}</span>${outcome}<span class="incident-time">${moment(incident.startedAt)}</span>${said}</li>`;
-    })
-    .join("");
-  return `<ul class="incidents">${items}</ul>`;
-}
-
-const UPDATE_LABEL: Record<string, string> = {
-  investigating: "Investigating",
-  identified: "Identified",
-  monitoring: "Monitoring",
-  update: "Update",
-};
 
 const FAVICON = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><style>path{stroke:#5b47e6}circle{fill:#8b7bff}@media (prefers-color-scheme:dark){path{stroke:#8b7bff}circle{fill:#bab8ff}}</style><path d="M6 3.75v16.5M6 12 17.75 5M6 12l11.75 7" fill="none" stroke-width="3" stroke-linecap="round"/><circle cx="6" cy="12" r="3.1"/><circle cx="17.75" cy="5" r="2.75"/><circle cx="17.75" cy="19" r="2.75"/></svg>',
@@ -354,9 +318,7 @@ export function renderStatus(view: StatusView, now: number): string {
 <p class="banner banner-${head.tone}">${head.text}</p>
 <div class="section-head"><h2>Services</h2><div class="tabs" role="group" aria-label="Range"><label for="range-day">24 Hours</label><label for="range-90">90 Days</label></div></div>
 ${services}
-<p class="basis">The 24-hour view counts check reports; the 90-day view and its uptime come from recorded incidents. Orange means part of a bar was down, red most of it. <span data-zone="">Times are UTC.</span></p>
-<h2>Incidents, last 30 days</h2>
-${incidentList(view, now)}
+<p class="basis">Uptime counts the time a service was up or down. Orange means part of a bar was down, red most of it, grey no data or paused. <span data-zone="">Times are UTC.</span></p>
 <footer>Monitored by Krynodes · updated ${moment(now)}</footer>
 </main>
 <script>${LOCAL_TIMES}</script>

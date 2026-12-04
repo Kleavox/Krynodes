@@ -1,221 +1,249 @@
 package network
 
 import (
-	"errors"
+	"context"
 	"fmt"
-	"maps"
 	"net/netip"
 	"regexp"
-	"slices"
-	"strconv"
 	"strings"
 )
 
 const (
-	ServeChain  = "KRY-SERVE"
-	ReachChain  = "KRY-REACH"
-	DropChain   = "KRY-DROP"
-	KnockChain  = "KRY-KNOCK"
-	PeersChain  = "KRY-PEERS"
-	PortsChain  = "KRY-PORTS"
-	ExitChain   = "KRY-EXIT"
-	logRule     = " -m limit --limit 600/min -j LOG --log-prefix \"%s\" --log-level 6"
-	multiports  = 15
-	Variable    = "KRY_PRIVATE_IP"
-	MaxServes   = 16
-	MaxPlaces   = 32
-	maxChosen   = 32
-	replyReturn = "-A " + ReachChain + " -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN"
+	InChain      = "KRY-IN"
+	ForwardChain = "KRY-FWD"
+	ExitChain    = "KRY-EXIT"
+	EdgeChain    = "KRY-EDGE"
+	DockerUser   = "DOCKER-USER"
+	allProtocols = "all"
+	pool6        = "fd88:88::/64"
+	multiports   = 15
 )
 
 var (
-	portText  = regexp.MustCompile(`^(\d{1,5})/(tcp|udp)$`)
-	placeText = regexp.MustCompile(`^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})/(tcp|udp)$`)
+	uplinkName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
+	edgeInside = []string{Interface, "lo", "docker0", "br-+"}
+	contained  = "krc+"
+	private    = map[int][]string{
+		4: {"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", "0.0.0.0/8"},
+		6: {"fc00::/7", "fe80::/10"},
+	}
 )
 
-type Serve struct {
-	Port string   `json:"port"`
-	All  bool     `json:"all,omitempty"`
-	To   []string `json:"to,omitempty"`
+type Admit struct {
+	From netip.Addr
+	Port int
 }
 
-var PortsJump = []string{"-i", "krc+", "-m", "conntrack", "--ctstate", "DNAT", "--ctdir", "ORIGINAL", "-j", PortsChain}
-
-type PeerRule struct {
-	From, To, Proto string
-	Port            int
+type Grant struct {
+	Source   string
+	Source6  string
+	Protocol string
+	Ports    []string
 }
 
-type PeerNetwork struct {
-	Bridge string
-	Allow  []PeerRule
+var ExitJumps = [][]string{
+	{"FORWARD", "-i", Interface, "!", "-o", Interface, "-j", ExitChain},
+	{"FORWARD", "!", "-i", Interface, "-o", Interface, "-j", ExitChain},
 }
 
-type StackRules struct {
-	Project string
-	Bridges []string
-	Serves  []Serve
-	Reaches []string
-}
-
-func validPortText(text string) bool {
-	match := portText.FindStringSubmatch(text)
-	if match == nil {
-		return false
+func Jumps() [][]string {
+	return [][]string{
+		{"INPUT", "-j", EdgeChain},
+		{"INPUT", "-i", Interface, "-j", InChain},
+		{"FORWARD", "-i", Interface, "-o", Interface, "-j", "DROP"},
+		{"FORWARD", "-i", Interface, "-j", ForwardChain},
+		{DockerUser, "-i", Interface, "-j", ForwardChain},
 	}
-	number, _ := strconv.Atoi(match[1])
-	return number >= 1 && number <= 65535
 }
 
-func ParseServes(text string) ([]Serve, error) {
-	var serves []Serve
-	for entry := range strings.SplitSeq(text, ",") {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
+func EnsureDockerUser(ctx context.Context, run Runner, tool string) error {
+	if _, _, err := run(ctx, tool, "-w", "-N", DockerUser); err == nil {
+		return nil
+	}
+	if output, _, err := run(ctx, tool, "-w", "-S", DockerUser); err != nil {
+		return fmt.Errorf("%s cannot make the %s chain: %s", tool, DockerUser, strings.TrimSpace(string(output)))
+	}
+	return nil
+}
+
+func memberOf(document Document, self string) (Member, bool) {
+	for _, member := range document.Members {
+		if member.Node == self {
+			return member, true
+		}
+	}
+	return Member{}, false
+}
+
+func targets(rule Rule, self Member) bool {
+	return rule.To.Node == self.Node || rule.To.Group == serversGroup
+}
+
+func sources(rule Rule, members []Member, self Member) []Member {
+	var found []Member
+	for _, member := range members {
+		if member.Cut || member.Node == self.Node {
 			continue
-		}
-		port, who, _ := strings.Cut(entry, "=")
-		if !validPortText(port) {
-			return nil, fmt.Errorf("%s is not a port written as number/tcp", port)
-		}
-		if slices.ContainsFunc(serves, func(serve Serve) bool { return serve.Port == port }) {
-			return nil, fmt.Errorf("%s is listed twice", port)
-		}
-		serve := Serve{Port: port}
-		if who == "all" {
-			serve.All = true
-		} else {
-			serve.To = strings.Fields(who)
-			if len(serve.To) == 0 || len(serve.To) > maxChosen || slices.ContainsFunc(serve.To, func(node string) bool { return !nodeID.MatchString(node) }) {
-				return nil, fmt.Errorf("%s names no servers it may be reached from", port)
-			}
-		}
-		serves = append(serves, serve)
-	}
-	if len(serves) > MaxServes {
-		return nil, fmt.Errorf("a stack may serve at most %d ports to the network", MaxServes)
-	}
-	return serves, nil
-}
-
-func ParsePlaces(text, networkRange, own string) ([]string, error) {
-	prefix, err := netip.ParsePrefix(networkRange)
-	if err != nil {
-		return nil, errors.New("the private network has no range")
-	}
-	var places []string
-	for entry := range strings.SplitSeq(text, ",") {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			continue
-		}
-		match := placeText.FindStringSubmatch(entry)
-		var address netip.Addr
-		number := 0
-		if match != nil {
-			address, err = netip.ParseAddr(match[1])
-			number, _ = strconv.Atoi(match[2])
 		}
 		switch {
-		case match == nil || err != nil || number < 1 || number > 65535:
-			return nil, fmt.Errorf("%s is not a place written as host:number/tcp", entry)
-		case address.String() == own:
-			return nil, fmt.Errorf("%s is this server; use Reach This Server On", own)
-		case !prefix.Contains(address):
-			return nil, fmt.Errorf("%s is outside the private network", address)
-		}
-		if !slices.Contains(places, entry) {
-			places = append(places, entry)
+		case rule.From.Node != "":
+			if member.Node == rule.From.Node {
+				found = append(found, member)
+			}
+		case rule.From.Group == laptopsGroup && member.IsLaptop(), rule.From.Group == serversGroup && !member.IsLaptop():
+			found = append(found, member)
 		}
 	}
-	if len(places) > MaxPlaces {
-		return nil, fmt.Errorf("a stack may reach at most %d places", MaxPlaces)
-	}
-	return places, nil
+	return found
 }
 
-func Jumps(networkRange string) [][]string {
-	return [][]string{
-		{"-i", Interface, "-j", ServeChain},
-		{"-d", networkRange, "-i", "krc+", "-j", ReachChain},
-		{"-i", Interface, "-j", DropChain},
+func byProtocol(ports Ports) []Grant {
+	if ports.All {
+		return []Grant{{Protocol: allProtocols}}
 	}
+	var grants []Grant
+	for _, protocol := range []string{"tcp", "udp"} {
+		grant := Grant{Protocol: protocol}
+		for _, text := range ports.List {
+			if number, found, _ := strings.Cut(text, "/"); found == protocol {
+				grant.Ports = append(grant.Ports, strings.Replace(number, "-", ":", 1))
+			}
+		}
+		if grant.Ports != nil {
+			grants = append(grants, grant)
+		}
+	}
+	return grants
 }
 
-func InputJumps() [][]string {
-	return [][]string{
-		{"-i", Interface, "-m", "conntrack", "--ctstate", "NEW", "-j", KnockChain},
-		{"-i", Interface, "-j", DropChain},
+func Allowed(document Document, self string) []Grant {
+	me, ok := memberOf(document, self)
+	if !ok || me.Cut || me.IsLaptop() {
+		return nil
 	}
+	var grants []Grant
+	for _, rule := range document.Allow {
+		if !targets(rule, me) {
+			continue
+		}
+		for _, source := range sources(rule, document.Members, me) {
+			for _, grant := range byProtocol(rule.Ports) {
+				grant.Source, grant.Source6 = source.Address, Address6(source.Address)
+				grants = append(grants, grant)
+			}
+		}
+	}
+	return grants
 }
 
-func Watch(dropped []string, tcp, udp []int, laptops []string) ([]string, []string) {
-	drop := []string{}
+func multiport(ports []string) [][]string {
+	var chunks [][]string
+	weight := multiports
+	for _, port := range ports {
+		cost := 1 + strings.Count(port, ":")
+		if weight+cost > multiports {
+			chunks = append(chunks, nil)
+			weight = 0
+		}
+		chunks[len(chunks)-1] = append(chunks[len(chunks)-1], port)
+		weight += cost
+	}
+	return chunks
+}
+
+func host(address string, family int) string {
+	parsed, err := netip.ParseAddr(address)
+	if err != nil || !parsed.Is4() {
+		return ""
+	}
+	if family == 6 {
+		if address = Address6(address); address == "" {
+			return ""
+		}
+		return address + "/128"
+	}
+	return address + "/32"
+}
+
+func RenderRules(document Document, self string, dropped []string, family int, uplink string, admits ...Admit) string {
+	icmp, mask, network := "-s "+pool.String()+" -p icmp --icmp-type echo-request", "/32", pool.String()
+	if family == 6 {
+		icmp, mask, network = "-s "+pool6+" -p ipv6-icmp --icmpv6-type echo-request", "/128", pool6
+	}
+	var edge, exit, stopped []string
+	for _, inside := range edgeInside {
+		edge = append(edge, "-A "+EdgeChain+" -i "+inside+" -j RETURN")
+	}
+	edge = append(edge, "-A "+EdgeChain+" -i "+contained+" -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN", "-A "+EdgeChain+" -d "+network+" -j DROP")
+	if uplinkName.MatchString(uplink) {
+		if me, ok := memberOf(document, self); ok {
+			exit, _ = Exit(me, document.Members, uplink, family)
+		}
+	}
+	in := []string{"-m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"}
+	forward := []string{"-o " + Interface + " -j DROP", "-m conntrack --ctstate RELATED,ESTABLISHED -j RETURN"}
 	for _, address := range dropped {
-		drop = append(drop, fmt.Sprintf("-A %s -s %s/32 -j DROP", DropChain, address))
-	}
-	knock := []string{"-A " + KnockChain + " -p icmp -j RETURN"}
-	for _, open := range []struct {
-		protocol string
-		ports    []int
-	}{{"tcp", tcp}, {"udp", udp}} {
-		for chunk := range slices.Chunk(open.ports, multiports) {
-			numbers := make([]string, len(chunk))
-			for index, port := range chunk {
-				numbers[index] = strconv.Itoa(port)
-			}
-			knock = append(knock, fmt.Sprintf("-A %s -p %s -m multiport --dports %s -j RETURN", KnockChain, open.protocol, strings.Join(numbers, ",")))
+		if source := host(address, family); source != "" {
+			in = append(in, "-s "+source+" -j DROP")
+			forward = append(forward, "-s "+source+" -j DROP")
+			stopped = append(stopped, "-A "+ExitChain+" -s "+source+" -j DROP")
 		}
 	}
-	for _, address := range laptops {
-		knock = append(knock, fmt.Sprintf("-A %s -s %s/32 -j RETURN", KnockChain, address))
+	if exit != nil {
+		exit = append(stopped, exit...)
 	}
-	return drop, append(knock, "-A "+KnockChain+fmt.Sprintf(logRule, KnockPrefix))
-}
-
-func Rules(own string, members []Member, stacks []StackRules) ([]string, []string) {
-	addresses := map[string]string{}
-	for _, entry := range members {
-		addresses[entry.Node] = entry.Address
-	}
-	serve := []string{}
-	for _, laptop := range Laptops(members) {
-		serve = append(serve, fmt.Sprintf("-A %s -s %s/32 -j RETURN", ServeChain, laptop.Address))
-	}
-	reach := []string{replyReturn}
-	for _, stack := range stacks {
-		for _, entry := range stack.Serves {
-			if entry.All {
-				continue
-			}
-			number, protocol, _ := strings.Cut(entry.Port, "/")
-			match := fmt.Sprintf("-p %s -m conntrack --ctorigdst %s/32 --ctorigdstport %s", protocol, own, number)
-			for _, node := range entry.To {
-				if address, ok := addresses[node]; ok && address != own {
-					serve = append(serve, fmt.Sprintf("-A %s -s %s/32 %s -j RETURN", ServeChain, address, match))
-				}
-			}
-			serve = append(serve, fmt.Sprintf("-A %s %s"+logRule, ServeChain, match, KnockPrefix), fmt.Sprintf("-A %s %s -m comment --comment kry-serve:%s -j DROP", ServeChain, match, stack.Project))
+	in = append(in, icmp+" -j ACCEPT")
+	forward = append(forward, "-j "+ExitChain)
+	for _, grant := range Allowed(document, self) {
+		source := grant.Source
+		if family == 6 {
+			source = grant.Source6
 		}
-		for _, bridge := range stack.Bridges {
-			for _, place := range stack.Reaches {
-				address, port, _ := strings.Cut(place, ":")
-				number, protocol, _ := strings.Cut(port, "/")
-				reach = append(reach, fmt.Sprintf("-A %s -d %s/32 -i %s -p %s -m %s --dport %s -j RETURN", ReachChain, address, bridge, protocol, protocol, number))
-			}
+		if source == "" {
+			continue
 		}
-		for _, bridge := range stack.Bridges {
-			reach = append(reach, fmt.Sprintf("-A %s -i %s"+logRule, ReachChain, bridge, ReachPrefix), fmt.Sprintf("-A %s -i %s -m comment --comment kry-reach:%s -j DROP", ReachChain, bridge, stack.Project))
+		source = "-s " + source + mask
+		if grant.Protocol == allProtocols {
+			in = append(in, source+" -j ACCEPT")
+			forward = append(forward, source+" -m conntrack --ctstate DNAT -j RETURN")
+			continue
+		}
+		for _, chunk := range multiport(grant.Ports) {
+			in = append(in, fmt.Sprintf("%s -p %s -m multiport --dports %s -j ACCEPT", source, grant.Protocol, strings.Join(chunk, ",")))
+		}
+		for _, port := range grant.Ports {
+			forward = append(forward, fmt.Sprintf("%s -p %s -m conntrack --ctstate DNAT --ctorigdstport %s -j RETURN", source, grant.Protocol, port))
 		}
 	}
-	return serve, append(reach, "-A "+ReachChain+" -j DROP")
+	for _, admit := range admits {
+		if family == 4 && admit.From.Is4() && admit.Port > 0 && admit.Port < 65536 {
+			in = append(in, fmt.Sprintf("-s %s/32 -p tcp --dport %d -j ACCEPT", admit.From, admit.Port))
+		}
+	}
+	var body strings.Builder
+	body.WriteString("*filter\n:" + InChain + " - [0:0]\n:" + ForwardChain + " - [0:0]\n:" + ExitChain + " - [0:0]\n:" + EdgeChain + " - [0:0]\n")
+	for _, line := range append(in, "-j DROP") {
+		body.WriteString("-A " + InChain + " " + line + "\n")
+	}
+	for _, line := range append(forward, "-j DROP") {
+		body.WriteString("-A " + ForwardChain + " " + line + "\n")
+	}
+	for _, line := range append(edge, exit...) {
+		body.WriteString(line + "\n")
+	}
+	body.WriteString("COMMIT\n")
+	return body.String()
 }
 
 func Exit(self Member, members []Member, uplink string, family int) ([]string, []string) {
-	if !self.Exit || self.Cut || self.NAT || self.IsLaptop() || (family != 4 && family != 6) {
+	if !self.Exit || self.Cut || self.NAT || self.IsLaptop() || (family != 4 && family != 6) || !uplinkName.MatchString(uplink) {
 		return nil, nil
 	}
-	forward := []string{fmt.Sprintf("-A %s -i %s -o %s -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT", ExitChain, uplink, Interface)}
+	var forward []string
+	for _, destination := range private[family] {
+		forward = append(forward, fmt.Sprintf("-A %s -i %s -o %s -d %s -j DROP", ExitChain, Interface, uplink, destination))
+	}
+	forward = append(forward, fmt.Sprintf("-A %s -i %s -o %s -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT", ExitChain, uplink, Interface))
 	var nat []string
 	for _, laptop := range Laptops(members) {
 		source := laptop.Address + "/32"
@@ -225,48 +253,9 @@ func Exit(self Member, members []Member, uplink string, family int) ([]string, [
 		forward = append(forward, fmt.Sprintf("-A %s -s %s -i %s -o %s -j ACCEPT", ExitChain, source, Interface, uplink))
 		nat = append(nat, fmt.Sprintf("-A POSTROUTING -s %s -o %s -j MASQUERADE", source, uplink))
 	}
-	return append(forward, fmt.Sprintf("-A %s -i %s -o %s -j DROP", ExitChain, Interface, uplink), fmt.Sprintf("-A %s -i %s -o %s -j DROP", ExitChain, uplink, Interface)), nat
-}
-
-func Restore(serve, reach, drop, knock []string) string {
-	var text strings.Builder
-	text.WriteString("*filter\n")
-	for _, chain := range []string{ServeChain, ReachChain, DropChain, KnockChain} {
-		text.WriteString(":" + chain + " - [0:0]\n")
+	forward = append(forward, fmt.Sprintf("-A %s -i %s -o %s -j DROP", ExitChain, Interface, uplink), fmt.Sprintf("-A %s -i %s -o %s -j DROP", ExitChain, uplink, Interface))
+	for _, bridge := range []string{"docker0", "br-+"} {
+		forward = append(forward, fmt.Sprintf("-A %s -i %s -o %s -j RETURN", ExitChain, bridge, Interface))
 	}
-	for _, line := range slices.Concat(serve, reach, drop, knock) {
-		text.WriteString(line + "\n")
-	}
-	text.WriteString("COMMIT\n")
-	return text.String()
-}
-
-func Peers(networks []PeerNetwork) []string {
-	rules := []string{"-A " + PeersChain + " -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"}
-	for _, network := range networks {
-		for _, allow := range network.Allow {
-			rules = append(rules, fmt.Sprintf("-A %s -s %s/32 -d %s/32 -i %s -p %s -m %s --dport %d -j ACCEPT", PeersChain, allow.From, allow.To, network.Bridge, allow.Proto, allow.Proto, allow.Port))
-		}
-		rules = append(rules, fmt.Sprintf("-A %s -i %s"+logRule, PeersChain, network.Bridge, ReachPrefix), fmt.Sprintf("-A %s -i %s -j DROP", PeersChain, network.Bridge))
-	}
-	return rules
-}
-
-func PeersRestore(rules []string) string {
-	return "*filter\n:" + PeersChain + " - [0:0]\n" + strings.Join(rules, "\n") + "\nCOMMIT\n"
-}
-
-func PeersJump(bridge string) []string {
-	return []string{"-i", bridge, "-o", bridge, "-j", PeersChain}
-}
-
-func Ports(own map[string][]string) [][]string {
-	var rules [][]string
-	for _, bridge := range slices.Sorted(maps.Keys(own)) {
-		for _, port := range own[bridge] {
-			number, protocol, _ := strings.Cut(port, "/")
-			rules = append(rules, []string{"-i", bridge, "-p", protocol, "-m", "conntrack", "--ctorigdstport", number, "-j", "RETURN"})
-		}
-	}
-	return rules
+	return append(forward, fmt.Sprintf("-A %s ! -i %s -o %s -m conntrack ! --ctstate RELATED,ESTABLISHED -j DROP", ExitChain, Interface, Interface)), nat
 }

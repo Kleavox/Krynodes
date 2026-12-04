@@ -4,12 +4,14 @@ package service
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +19,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -24,10 +27,10 @@ import (
 	"golang.org/x/sys/windows/svc/eventlog"
 	"golang.org/x/sys/windows/svc/mgr"
 
-	"github.com/Kleavox/krynodes/agent/internal/reporter"
 	"github.com/Kleavox/krynodes/agent/internal/safefile"
 	"github.com/Kleavox/krynodes/agent/internal/update"
 	"github.com/Kleavox/krynodes/agent/windows/internal/bundle"
+	"github.com/Kleavox/krynodes/agent/windows/internal/names"
 	"github.com/Kleavox/krynodes/agent/windows/internal/pipe"
 	"github.com/Kleavox/krynodes/agent/windows/internal/store"
 	"github.com/Kleavox/krynodes/agent/windows/internal/tunnel"
@@ -163,10 +166,131 @@ func (system) Register(executable string) error {
 }
 
 func (system) Tray(executable string) error {
-	return startTray(executable, true)
+	return startWithWindows(executable, true)
 }
 
-func startTray(executable string, on bool) error {
+func (system) Shortcut(executable string) error {
+	link, err := shortcutPath()
+	if err != nil {
+		return err
+	}
+	return makeShortcut(link, executable)
+}
+
+func shortcutPath() (string, error) {
+	programs, err := windows.KnownFolderPath(windows.FOLDERID_CommonPrograms, windows.KF_FLAG_DEFAULT)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(programs, serviceName+".lnk"), nil
+}
+
+const shortcutScript = `$ErrorActionPreference = 'Stop'
+$PSModuleAutoLoadingPreference = 'None'
+$entry = [Activator]::CreateInstance([Type]::GetTypeFromProgID('WScript.Shell')).CreateShortcut($env:KRY_LINK)
+$entry.TargetPath = $env:KRY_TARGET
+$entry.Arguments = 'tray'
+$entry.WorkingDirectory = $env:KRY_FOLDER
+$entry.Description = 'Krynodes'
+$entry.Save()`
+
+func makeShortcut(link, target string) error {
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", shortcutScript)
+	command.Env = append(os.Environ(), "KRY_LINK="+link, "KRY_TARGET="+target, "KRY_FOLDER="+filepath.Dir(target))
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	if output, err := command.CombinedOutput(); err != nil {
+		return fmt.Errorf("powershell.exe: %v: %s", err, strings.TrimSpace(string(output)))
+	}
+	return nil
+}
+
+func (c control) startTray(session uint32) error {
+	return userSession{
+		Processes: processes,
+		Token:     userToken,
+		Elevated:  func(token uintptr) bool { return windows.Token(token).IsElevated() },
+		Start: func(token uintptr, command string) error {
+			return startAs(windows.Token(token), c.executable, command)
+		},
+		Close: func(token uintptr) { windows.Token(token).Close() },
+	}.startTray(c.executable, session)
+}
+
+func (c control) trayFor(session uint32) {
+	if !trayStarts() {
+		return
+	}
+	if err := c.startTray(session); err != nil && !errors.Is(err, errNoUser) {
+		log.Print(err)
+	}
+}
+
+func processes() ([]process, error) {
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(snapshot)
+	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	var list []process
+	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+		var session uint32
+		if windows.ProcessIdToSessionId(entry.ProcessID, &session) != nil {
+			continue
+		}
+		list = append(list, process{Session: session, Name: windows.UTF16ToString(entry.ExeFile[:])})
+	}
+	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+		return nil, err
+	}
+	return list, nil
+}
+
+func userToken(session uint32) (uintptr, error) {
+	var token windows.Token
+	err := windows.WTSQueryUserToken(session, &token)
+	if errors.Is(err, windows.ERROR_NO_TOKEN) {
+		return 0, errNoUser
+	}
+	return uintptr(token), err
+}
+
+func startAs(token windows.Token, executable, command string) error {
+	application, err := windows.UTF16PtrFromString(executable)
+	if err != nil {
+		return err
+	}
+	line, err := windows.UTF16FromString(command)
+	if err != nil {
+		return err
+	}
+	folder, err := windows.UTF16PtrFromString(filepath.Dir(executable))
+	if err != nil {
+		return err
+	}
+	desktop, _ := windows.UTF16PtrFromString(`winsta0\default`)
+	var environment *uint16
+	if err := windows.CreateEnvironmentBlock(&environment, token, false); err != nil {
+		return err
+	}
+	defer windows.DestroyEnvironmentBlock(environment)
+	startup := windows.StartupInfo{Cb: uint32(unsafe.Sizeof(windows.StartupInfo{})), Desktop: desktop}
+	var info windows.ProcessInformation
+	if err := windows.CreateProcessAsUser(token, application, &line[0], nil, nil, false, windows.CREATE_UNICODE_ENVIRONMENT|windows.CREATE_NO_WINDOW, environment, folder, &startup, &info); err != nil {
+		return err
+	}
+	windows.CloseHandle(info.Thread)
+	windows.CloseHandle(info.Process)
+	return nil
+}
+
+func startWithWindows(executable string, on bool) error {
 	key, _, err := registry.CreateKey(registry.LOCAL_MACHINE, runKey, registry.SET_VALUE)
 	if err != nil {
 		return err
@@ -209,7 +333,7 @@ func (c control) Status(seen uint64) pipe.Status {
 
 func (c control) Settings(settings pipe.Settings) error {
 	if settings.StartWithWindows != nil {
-		if err := startTray(c.executable, *settings.StartWithWindows); err != nil {
+		if err := startWithWindows(c.executable, *settings.StartWithWindows); err != nil {
 			log.Printf("start the tray with Windows: %v", err)
 			return errors.New("Start with Windows could not be changed. The service log says why.")
 		}
@@ -327,7 +451,7 @@ func (c control) release() Release {
 		log.Printf("the release key: %v", err)
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.TLSClientConfig = reporter.TLSConfig()
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS13}
 	transport.ResponseHeaderTimeout = time.Minute
 	return Release{
 		Current:    c.version,
@@ -410,7 +534,7 @@ func openStore() (store.Store, error) {
 	return store.Open(dir)
 }
 
-func InstallCommand(args []string, version string) error {
+func InstallCommand(args []string, version string, out io.Writer) error {
 	flags := flag.NewFlagSet("install", flag.ContinueOnError)
 	code := flags.String("code", "", "the code from Add Laptop")
 	origin := flags.String("origin", "", "your dashboard's origin")
@@ -435,10 +559,10 @@ func InstallCommand(args []string, version string) error {
 		return err
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.TLSClientConfig = reporter.TLSConfig()
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS13}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	return Install(ctx, &http.Client{Transport: transport}, secrets.Dir, secrets, system{}, Enrollment{Code: strings.TrimSpace(*code), Origin: *origin, Endpoint: *endpoint, Version: version})
+	return Install(ctx, &http.Client{Transport: transport}, secrets.Dir, secrets, system{}, Enrollment{Code: strings.TrimSpace(*code), Origin: *origin, Endpoint: *endpoint, Version: version, Kernel: kernel()}, out)
 }
 
 type handler struct {
@@ -464,7 +588,7 @@ func (h handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status c
 	} else if err := bundle.Unpack(filepath.Dir(executable)); err != nil {
 		log.Printf("place wintun.dll and the licences beside the agent: %v", err)
 	}
-	service := &Service{Dir: secrets.Dir, Secrets: secrets, Now: time.Now}
+	service := &Service{Dir: secrets.Dir, Secrets: secrets, Now: time.Now, Kernel: kernel()}
 	notePath := filepath.Join(secrets.Dir, updateNote)
 	if line, err := safefile.Read(notePath, 4096); err == nil {
 		_ = os.Remove(notePath)
@@ -476,29 +600,38 @@ func (h handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status c
 	if err := tunnel.RemoveNRPT(); err != nil {
 		log.Printf("clear a leftover exit DNS rule: %v", err)
 	}
+	if err := tunnel.RemoveNames(); err != nil {
+		log.Printf("clear a leftover .kry DNS rule: %v", err)
+	}
 	adapter := tunnel.New(record.NodeID)
 	defer adapter.Close()
-	service.Apply = func(wanted Wanted) {
-		if err := adapter.Apply(configOf(wanted)); err != nil {
-			log.Printf("tunnel: %v", err)
-		}
+	service.Apply = func(wanted Wanted) error {
+		return adapter.Apply(configOf(wanted))
 	}
 	service.Ping = func(address string) (time.Duration, bool) {
 		return tunnel.Ping(address, 800*time.Millisecond)
+	}
+	service.Names = func(own netip.Addr, list func() map[string]netip.Addr) (io.Closer, error) {
+		server, err := names.Listen(own, list)
+		if err != nil {
+			return nil, err
+		}
+		return server, nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go refresh(ctx, adapter)
 	restart := make(chan struct{}, 1)
+	backend := control{Service: service, executable: executable, version: h.version, updating: &atomic.Bool{}, restart: restart}
 	if executable != "" {
-		backend := control{Service: service, executable: executable, version: h.version, updating: &atomic.Bool{}, restart: restart}
 		go serve(ctx, backend)
 		go backend.offer(ctx)
 	}
 	done := make(chan error, 1)
 	go func() { done <- service.Run(ctx, h.version) }()
-	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
+	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown | svc.AcceptSessionChange}
 	if executable != "" {
+		go backend.trayFor(windows.WTSGetActiveConsoleSessionId())
 		go func() {
 			select {
 			case <-ctx.Done():
@@ -527,6 +660,10 @@ func (h handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status c
 			switch request.Cmd {
 			case svc.Interrogate:
 				status <- request.CurrentStatus
+			case svc.SessionChange:
+				if session, logon := loggedOn(request); logon && executable != "" {
+					go backend.trayFor(session)
+				}
 			case svc.Stop, svc.Shutdown:
 				status <- svc.Status{State: svc.StopPending}
 				cancel()
@@ -538,6 +675,20 @@ func (h handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status c
 			}
 		}
 	}
+}
+
+var consoleSession = windows.WTSGetActiveConsoleSessionId
+
+func loggedOn(request svc.ChangeRequest) (uint32, bool) {
+	if request.Cmd != svc.SessionChange || request.EventType != windows.WTS_SESSION_LOGON {
+		return 0, false
+	}
+	return consoleSession(), true
+}
+
+func kernel() string {
+	version := windows.RtlGetVersion()
+	return fmt.Sprintf("%d.%d.%d", version.MajorVersion, version.MinorVersion, version.BuildNumber)
 }
 
 func configOf(wanted Wanted) tunnel.Config {
