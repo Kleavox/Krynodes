@@ -1,5 +1,12 @@
 # Krynodes
 
+> **No longer developed (2026-12-04).** [Arcane](https://getarcane.app) now runs
+> Docker across several servers, including moving a project and its volumes to
+> another server, and [Tailscale](https://tailscale.com) gives the private
+> network, the exit node and an app for every device. Together they cover what
+> Krynodes set out to do, so this repository is kept as a read-only archive.
+> Nothing here receives fixes.
+
 Krynodes is a small, self-hosted console for a handful of Linux servers and the
 Windows laptops that reach them, run on Cloudflare Workers. A single root
 daemon, `kry`, runs on each server, and a Windows service runs on each laptop;
